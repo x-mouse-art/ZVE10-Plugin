@@ -220,15 +220,15 @@ const char *zvp_safety_mult_label(size_t idx, int lang)
     if (idx >= ZVP_SAFETY_MULT_COUNT) {
         idx = ZVP_SAFETY_DEFAULT_MULT_IDX;
     }
-    static const char *const k_lbl[5][5] = {
-        /* 0:EN          1:ZH          2:VI          3:JA           4:TH */
-        { "Slower 0.25x", "最慢 0.25x", "Rất chậm",   "低速 0.25x",  "ช้าสุด 0.25x" },
-        { "Slow 0.5x",    "较慢 0.5x",  "Chậm 0.5x",  "やや遅 0.5x", "ช้า 0.5x"     },
-        { "Standard 1x",  "标准 1.0x",  "Chuẩn 1x",   "標準 1.0x",   "มาตรฐาน 1x"   },
-        { "Fast 2x",      "较快 2.0x",  "Nhanh 2x",   "やや速 2.0x", "เร็ว 2x"      },
-        { "Faster 4x",    "最快 4.0x",  "Rất nhanh",  "高速 4.0x",   "เร็วสุด 4x"   },
+    static const char *const k_lbl[5][6] = {
+        /* 0:EN          1:ZH          2:VI          3:JA           4:TH             5:ID */
+        { "Slower 0.25x", "最慢 0.25x", "Rất chậm",   "低速 0.25x",  "ช้าสุด 0.25x",  "Lambat 0.25x" },
+        { "Slow 0.5x",    "较慢 0.5x",  "Chậm 0.5x",  "やや遅 0.5x", "ช้า 0.5x",      "Pelan 0.5x"   },
+        { "Standard 1x",  "标准 1.0x",  "Chuẩn 1x",   "標準 1.0x",   "มาตรฐาน 1x",    "Standar 1x"   },
+        { "Fast 2x",      "较快 2.0x",  "Nhanh 2x",   "やや速 2.0x", "เร็ว 2x",       "Cepat 2x"     },
+        { "Faster 4x",    "最快 4.0x",  "Rất nhanh",  "高速 4.0x",   "เร็วสุด 4x",    "Tercepat 4x"  },
     };
-    int li = (lang >= 0 && lang <= 4) ? lang : 1;
+    int li = (lang >= 0 && lang <= 5) ? lang : 1;
     return k_lbl[idx][li];
 }
 
@@ -608,14 +608,14 @@ int zvp_safety_apply(zvp_safety_shutter_ctx_t *ctx)
     if (!ctx->ops.phys_read || !ctx->ops.phys_write) {
         ctx->active_flags = want_flags;
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 "%s", ZVP_TR("未挂载物理桥接 (仅模拟状态)", "No phys ops (dry state)", "Chưa gắn phys ops", "物理ブリッジなし (模擬状態)", "ไม่มี phys ops (จำลอง)"));
+                 "%s", ZVP_TR("未挂载物理桥接 (仅模拟状态)", "No phys ops (dry state)", "Chưa gắn phys ops", "物理ブリッジなし (模擬状態)", "ไม่มี phys ops (จำลอง)", "Tanpa phys ops (simulasi)", "未掛載物理橋接 (僅模擬狀態)"));
         ctx->last_rc = 0;
         return 0;
     }
 
     if (!verify_oril_v4(&ctx->ops)) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 "%s", ZVP_TR("固件 ORIL v4 头校验未通过", "ORIL v4 check failed", "Lỗi kiểm tra ORIL v4", "FW ORIL v4 検証失敗", "ตรวจสอบ ORIL v4 ไม่ผ่าน"));
+                 "%s", ZVP_TR("固件 ORIL v4 头校验未通过", "ORIL v4 check failed", "Lỗi kiểm tra ORIL v4", "FW ORIL v4 検証失敗", "ตรวจสอบ ORIL v4 ไม่ผ่าน", "Cek ORIL v4 gagal", "韌體 ORIL v4 頭校驗未透過"));
         ctx->last_rc = -2;
         return -2;
     }
@@ -627,7 +627,7 @@ int zvp_safety_apply(zvp_safety_shutter_ctx_t *ctx)
         if (ctx->hooks_installed) {
             if (write_shm_state(ctx, 0u) != 0) {
                 snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                         "%s", ZVP_TR("写入安全快门 SHM 失败", "SHM write failed", "Lỗi ghi SHM", "安全SS SHM 書込失敗", "เขียน SHM พลาด"));
+                         "%s", ZVP_TR("写入安全快门 SHM 失败", "SHM write failed", "Lỗi ghi SHM", "安全SS SHM 書込失敗", "เขียน SHM พลาด", "Gagal tulis SHM", "寫入安全快門 SHM 失敗"));
                 ctx->last_rc = -4;
                 return -4;
             }
@@ -636,7 +636,7 @@ int zvp_safety_apply(zvp_safety_shutter_ctx_t *ctx)
             ctx->active_flags = 0u;
         }
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 "%s", ZVP_TR("已关闭 · 原厂逻辑", "OFF · Stock AE", "Tắt · AE gốc", "切 · 純正AE制御", "ปิด · AE เดิม"));
+                 "%s", ZVP_TR("已关闭 · 原厂逻辑", "OFF · Stock AE", "Tắt · AE gốc", "切 · 純正AE制御", "ปิด · AE เดิม", "OFF · AE Bawaan", "已關閉 · 原廠邏輯"));
         ctx->last_rc = 0;
         return 0;
     }
@@ -645,14 +645,14 @@ int zvp_safety_apply(zvp_safety_shutter_ctx_t *ctx)
     if (!ctx->hooks_installed) {
         if (preflight_site(&ctx->ops, &k_still_site) != 0) {
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     "%s", ZVP_TR("拍照挂钩 preflight 失败", "Still preflight failed", "Lỗi preflight ảnh", "静止画フック preflight 失敗", "ตรวจ preflight ภาพนิ่งพลาด"));
+                     "%s", ZVP_TR("拍照挂钩 preflight 失败", "Still preflight failed", "Lỗi preflight ảnh", "静止画フック preflight 失敗", "ตรวจ preflight ภาพนิ่งพลาด", "Preflight foto gagal", "拍照掛鉤 preflight 失敗"));
             ctx->last_rc = -6;
             return -6;
         }
         /* 首次装 Stub 前先将 32B 遥测行清零 */
         if (safety_clear_stub_stats(ctx) != 0) {
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     "%s", ZVP_TR("清零遥测区失败", "Stat clear failed", "Lỗi xóa stat", "テレメトリ初期化失敗", "ล้างค่า stat พลาด"));
+                     "%s", ZVP_TR("清零遥测区失败", "Stat clear failed", "Lỗi xóa stat", "テレメトリ初期化失敗", "ล้างค่า stat พลาด", "Gagal hapus telemetri", "清零遙測區失敗"));
             ctx->last_rc = -9;
             return -9;
         }
@@ -661,14 +661,14 @@ int zvp_safety_apply(zvp_safety_shutter_ctx_t *ctx)
     /* 先写 SHM 并确保全局 DRAM 覆盖处于清零态，再装 Stub 与 BL，确保 CPU1 首帧分流读取即为完整配置 */
     if (write_shm_state(ctx, want_flags) != 0) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 "%s", ZVP_TR("写入安全快门 SHM 失败", "SHM write failed", "Lỗi ghi SHM", "安全SS SHM 書込失敗", "เขียน SHM พลาด"));
+                 "%s", ZVP_TR("写入安全快门 SHM 失败", "SHM write failed", "Lỗi ghi SHM", "安全SS SHM 書込失敗", "เขียน SHM พลาด", "Gagal tulis SHM", "寫入安全快門 SHM 失敗"));
         ctx->last_rc = -4;
         return -4;
     }
     int ovr_rc = write_ae_data_override(ctx, false);
     if (ovr_rc != 0) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("写入安全快门 DRAM 覆盖失败 (%d)", "AE DRAM override failed (%d)", "Lỗi ghi AE DRAM (%d)", "安全SS DRAM 上書失敗 (%d)", "เขียน AE DRAM พลาด (%d)"),
+                 ZVP_TR("写入安全快门 DRAM 覆盖失败 (%d)", "AE DRAM override failed (%d)", "Lỗi ghi AE DRAM (%d)", "安全SS DRAM 上書失敗 (%d)", "เขียน AE DRAM พลาด (%d)", "Gagal tulis DRAM AE (%d)", "寫入安全快門 DRAM 覆蓋失敗 (%d)"),
                  ovr_rc);
         ctx->last_rc = -8;
         return -8;
@@ -678,7 +678,7 @@ int zvp_safety_apply(zvp_safety_shutter_ctx_t *ctx)
         if (safe_phys_write_aligned(&ctx->ops, ZVP_SAFETY_CODE_PA,
                                     k_safety_stub_bin, sizeof(k_safety_stub_bin)) != 0) {
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     "%s", ZVP_TR("写入 RTOS Stub 失败", "Stub write failed", "Lỗi ghi Stub", "RTOS Stub 書込失敗", "เขียน RTOS Stub พลาด"));
+                     "%s", ZVP_TR("写入 RTOS Stub 失败", "Stub write failed", "Lỗi ghi Stub", "RTOS Stub 書込失敗", "เขียน RTOS Stub พลาด", "Gagal tulis Stub", "寫入 RTOS Stub 失敗"));
             ctx->last_rc = -5;
             return -5;
         }
@@ -688,7 +688,7 @@ int zvp_safety_apply(zvp_safety_shutter_ctx_t *ctx)
             (void)write_ae_data_override(ctx, false);
             (void)write_shm_state(ctx, 0u);
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     ZVP_TR("拍照挂钩失败 (%d)", "Still hook failed (%d)", "Lỗi hook ảnh (%d)", "静止画フック失敗 (%d)", "ติด hook ภาพนิ่งพลาด (%d)"), rc_s);
+                     ZVP_TR("拍照挂钩失败 (%d)", "Still hook failed (%d)", "Lỗi hook ảnh (%d)", "静止画フック失敗 (%d)", "ติด hook ภาพนิ่งพลาด (%d)", "Hook foto gagal (%d)", "拍照掛鉤失敗 (%d)"), rc_s);
             ctx->last_rc = -6;
             return -6;
         }
@@ -778,7 +778,7 @@ int zvp_safety_shutdown(zvp_safety_shutter_ctx_t *ctx)
         int rc_s = ensure_site_state(&ctx->ops, &k_still_site, false);
         if (rc_s != 0) {
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     ZVP_TR("还原失败 s=%d", "Restore err s=%d", "Lỗi khôi phục %d", "復元エラー s=%d", "คืนค่าพลาด s=%d"),
+                     ZVP_TR("还原失败 s=%d", "Restore err s=%d", "Lỗi khôi phục %d", "復元エラー s=%d", "คืนค่าพลาด s=%d", "Gagal pulih s=%d", "還原失敗 s=%d"),
                      rc_s);
             ctx->last_rc = -3;
             return -3;
@@ -790,12 +790,12 @@ int zvp_safety_shutdown(zvp_safety_shutter_ctx_t *ctx)
 
 const char *zvp_safety_preset_label(zvp_safety_preset_t p, int lang)
 {
-    int li = (lang >= 0 && lang <= 4) ? lang : 1;
-    static const char *const k_pre[4][5] = {
-        { "OFF",       "关闭",     "Tắt",          "切",         "ปิด"         },
-        { "Auto Lens", "焦距联动", "Theo tiêu cự", "焦点連動",   "ตามทางยาว"   },
-        { "Steady",    "稳拍防抖", "Ổn định",      "手ブレ防止", "กันสั่น"      },
-        { "Action",    "高速抓拍", "Tốc cao",      "動体高速",   "แอ็กชัน"      },
+    int li = (lang >= 0 && lang <= 6) ? lang : 1;
+    static const char *const k_pre[4][7] = {
+        { "OFF",       "关闭",     "Tắt",          "切",         "ปิด",        "OFF",       "關閉"     },
+        { "Auto Lens", "焦距联动", "Theo tiêu cự", "焦点連動",   "ตามทางยาว",  "Oto Lensa", "焦距連動" },
+        { "Steady",    "稳拍防抖", "Ổn định",      "手ブレ防止", "กันสั่น",     "Stabil",    "穩拍防震" },
+        { "Action",    "高速抓拍", "Tốc cao",      "動体高速",   "แอ็กชัน",     "Aksi",      "高速抓拍" },
     };
     uint32_t pi = ((uint32_t)p < 4u) ? (uint32_t)p : 0u;
     return k_pre[pi][li];
@@ -803,12 +803,12 @@ const char *zvp_safety_preset_label(zvp_safety_preset_t p, int lang)
 
 const char *zvp_safety_hotkey_label(zvp_safety_hotkey_t hk, int lang)
 {
-    int li = (lang >= 0 && lang <= 4) ? lang : 1;
-    static const char *const k_hk[4][5] = {
-        { "Menu / Lever", "仅菜单/拨杆",   "Menu / Cần",  "メニュー/レバー", "เมนู / ก้านซูม" },
-        { "DEL (Shoot)",  "DEL短按(拍摄)", "DEL (Chụp)",  "DEL短押し(撮影)", "DEL สั้น (ถ่าย)" },
-        { "Hold DEL",     "DEL长按(0.5s)", "Giữ DEL",     "DEL長押し(0.5s)", "กด DEL ค้าง"    },
-        { "Double FN",    "双击 FN 键",    "Nhấn đúp FN", "FN 2回押し",      "กด FN สองครั้ง" },
+    int li = (lang >= 0 && lang <= 5) ? lang : 1;
+    static const char *const k_hk[4][6] = {
+        { "Menu / Lever", "仅菜单/拨杆",   "Menu / Cần",  "メニュー/レバー", "เมนู / ก้านซูม", "Menu / Tuas" },
+        { "DEL (Shoot)",  "DEL短按(拍摄)", "DEL (Chụp)",  "DEL短押し(撮影)", "DEL สั้น (ถ่าย)", "DEL (Foto)"  },
+        { "Hold DEL",     "DEL长按(0.5s)", "Giữ DEL",     "DEL長押し(0.5s)", "กด DEL ค้าง",    "Tahan DEL"   },
+        { "Double FN",    "双击 FN 键",    "Nhấn đúp FN", "FN 2回押し",      "กด FN สองครั้ง", "2x FN"       },
     };
     if ((uint32_t)hk >= 4u) {
         return "--";

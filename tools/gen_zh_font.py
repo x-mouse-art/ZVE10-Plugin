@@ -25,6 +25,12 @@ FONT_CANDIDATES_ZH = [
     r"C:\Windows\Fonts\simsun.ttc",
 ]
 
+FONT_CANDIDATES_TW = [
+    r"C:\Windows\Fonts\msjhbd.ttc",
+    r"C:\Windows\Fonts\msjh.ttc",
+    r"C:\Windows\Fonts\mingliub.ttc",
+]
+
 FONT_CANDIDATES_JA = [
     r"C:\Windows\Fonts\YuGothB.ttc",
     r"C:\Windows\Fonts\meiryob.ttc",
@@ -201,6 +207,37 @@ def collect_codepoints(root: str, lang: str = "zh") -> list[int]:
                 for ch in text:
                     cp = ord(ch)
                     if (0x4E00 <= cp <= 0x9FFF) or _is_kana(cp):
+                        cps.add(cp)
+        return sorted(cps)
+
+    if lang == "tw":
+        # 繁体中文：收录通用符号、常用繁中回退字符、ZVP_TR 第 7 参数以及键位/安全快门表
+        for ch in EXTRA_FALLBACK_TEXT:
+            if ord(ch) >= 0x20:
+                cps.add(ord(ch))
+        for ch in (
+            "原廠預設變焦對鎖切換峰紋馬曝光虛擬移除停用撥桿安全快門濾鏡抽屜"
+            "補償測驅動創意風格相片設定檔區域人臉偵測笑柔和構圖物件追蹤轉盤"
+            "引導錄製影片解析度記憶體檔案儲存支援網路硬體軟體重新整理音訊螢幕"
+            "觸控資訊預覽參數自訂除錯開啟關閉待機警告錯誤成功失敗請確認返回"
+            "穩拍防震抓拍"
+        ):
+            if ord(ch) >= 0x20:
+                cps.add(ord(ch))
+        for path in _iter_source_files(root):
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                text = f.read()
+            for args in extract_zvp_tr_args(text):
+                if len(args) >= 7:
+                    for ch in args[6]:
+                        cp = ord(ch)
+                        if cp > 0x7E and not (0xE000 <= cp <= 0xF8FF) and not _is_thai(cp) and not _is_kana(cp) and ch not in ("\r", "\n", "\t"):
+                            cps.add(cp)
+            base = os.path.basename(path)
+            if base in ("zvp_input_hook.c", "zvp_safety_shutter.c"):
+                for ch in text:
+                    cp = ord(ch)
+                    if 0x4E00 <= cp <= 0x9FFF:
                         cps.add(cp)
         return sorted(cps)
 
@@ -705,6 +742,17 @@ def generate_thai(root: str, font_path: str | None = None) -> None:
             append_lut_icons_c(path)
 
 
+def generate_trad_chinese(root: str, font_path: str | None = None) -> None:
+    fp = font_path or pick_font_path(FONT_CANDIDATES_TW, "繁体中文 (msjhbd/msjh)")
+    cps = collect_codepoints(root, lang="tw")
+    notice = "/* 自动生成的 ZV-E10 UI 精简 4bpp 繁体中文字体 (由 tools/gen_zh_font.py 生成) */"
+    for size in (24, 20, 18):
+        path = os.path.join(root, "src", f"zvp_font_tw{size}.c")
+        render_font_c(fp, size, f"zvp_font_zh{size}", path, cps, notice)
+        if size == 18:
+            append_lut_icons_c(path)
+
+
 def refresh_icons_in_file(out_path: str) -> None:
     with open(out_path, "r", encoding="utf-8") as f:
         content = f.read()
@@ -732,6 +780,10 @@ def main() -> None:
         help="Generate only the Thai fonts from the specified font file",
     )
     parser.add_argument(
+        "--tw-font", metavar="TTF",
+        help="Generate only the Traditional Chinese fonts from the specified font file",
+    )
+    parser.add_argument(
         "--refresh-icons-in", metavar="C_FILE",
         help="Only refresh embedded LUT icons at the bottom of an existing font C file",
     )
@@ -748,6 +800,9 @@ def main() -> None:
         return
     if args.th_font:
         generate_thai(root, args.th_font)
+        return
+    if args.tw_font:
+        generate_trad_chinese(root, args.tw_font)
         return
 
     fp_zh = pick_font_path(FONT_CANDIDATES_ZH, "中文 (msyh/simhei)")

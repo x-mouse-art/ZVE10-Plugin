@@ -163,11 +163,11 @@ void zvp_ui_build(zvp_ui_t *ui)
     }
 
     static const char *const k_tab_labels[ZVP_PAGE_COUNT] = {
-        ZVP_TR("显示", "Display", "Màn", "表示", "จอภาพ"),
-        ZVP_TR("影像", "Image", "Ảnh", "画質", "ภาพ"),
-        ZVP_TR("工具", "Tools", "Công", "ツール", "เครื่องมือ"),
-        ZVP_TR("操控", "Control", "Phím", "操作", "ควบคุม"),
-        ZVP_TR("系统", "System", "Hệ", "システム", "ระบบ"),
+        ZVP_TR("显示", "Display", "Màn", "表示", "จอภาพ", "Layar", "顯示"),
+        ZVP_TR("影像", "Image", "Ảnh", "画質", "ภาพ", "Foto", "影像"),
+        ZVP_TR("工具", "Tools", "Công", "ツール", "เครื่องมือ", "Alat", "工具"),
+        ZVP_TR("操控", "Control", "Phím", "操作", "ควบคุม", "Kontrol", "操控"),
+        ZVP_TR("系统", "System", "Hệ", "システム", "ระบบ", "Sistem", "系統"),
     };
 
     s_submode = false;
@@ -395,9 +395,11 @@ void zvp_ui_refresh(zvp_ui_t *ui)
 #if ZVP_FEAT_LUT
         if (rt->input.lut_drawer_open) {
             zvp_ui_overlay_lut_drawer_refresh(ui, rt);
+        } else {
+            zvp_ui_overlay_lut_badge_refresh(ui, rt);
         }
 #endif
-        if (rt->battery_external_power || rt->temp_display_enabled) {
+        if (rt->temp_display_enabled) {
             zvp_ui_overlay_status_refresh(ui, rt);
         }
 #if ZVP_FEAT_FOCUS_BRACKET
@@ -569,11 +571,15 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_POSE_GUIDE
     show_pose = zvp_ui_pose_overlay_should_show(ui, rt);
 #endif
-    bool show_batt = (!show_menu && !show_drawer && rt->battery_external_power &&
-                      rt->battery_percent >= 0);
     bool show_temp = (!show_menu && !show_drawer && rt->temp_display_enabled &&
                       rt->temp_valid);
-    bool show_status = show_batt || show_temp;
+#if ZVP_FEAT_REC_LOCK
+    bool show_awbl = (!show_menu && !show_drawer && !pb_open &&
+                      zvp_rec_lock_is_awb_locked(&rt->rec_lock));
+#else
+    bool show_awbl = false;
+#endif
+    bool show_status = show_temp || show_awbl;
 
 #if ZVP_FEAT_ASPECT
     bool show_aspect = zvp_aspect_should_display(&rt->aspect,
@@ -582,15 +588,23 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
     bool show_aspect = false;
 #endif
 
-    bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_pal_picker ||
-                        show_aspect || show_toast || show_pb_focus || show_fb_hud || show_fbrk_hud ||
-                        show_dexp_hud || show_dexp_ghost || show_pose || show_status;
     /* 虚拟模式拨盘浮层：菜单关闭时单独显示（不需要构建整套菜单页） */
 #if ZVP_FEAT_ZOOM_LEVER
     bool show_dial = (!show_menu) && rt->input.mode_dial_visible;
 #else
     bool show_dial = false;
 #endif
+#if ZVP_FEAT_LUT
+    bool show_lut_badge = (!show_menu && !show_drawer && !pb_open && !show_pal && !show_dial &&
+                           rt->lut.active_sel > 0u && rt->lut.active_sel < rt->lut.num_slots);
+#else
+    bool show_lut_badge = false;
+#endif
+
+    bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_pal_picker ||
+                        show_aspect || show_toast || show_pb_focus || show_fb_hud || show_fbrk_hud ||
+                        show_dexp_hud || show_dexp_ghost || show_pose || show_status ||
+                        show_lut_badge;
     static bool s_was_overlay = false;
 
     if (need_overlay || show_dial) {
@@ -601,7 +615,8 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             if (rt->lvgl.initialized && !ui->built) {
                 if (show_menu || show_drawer || show_mini || show_pal ||
                     show_aspect || show_toast || show_fb_hud || show_fbrk_hud ||
-                    show_dexp_hud || show_dexp_ghost || show_pose || show_status) {
+                    show_dexp_hud || show_dexp_ghost || show_pose || show_status ||
+                    show_lut_badge) {
                     zvp_ui_build(ui);
 #if ZVP_FEAT_PB_FOCUS
                 } else if (need_overlay) {
@@ -629,6 +644,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
                 zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pb_x, pb_y, pb_w, pb_h);
 #endif
                 zvp_ui_overlay_status_sync(ui, show_status, rt);
+#if ZVP_FEAT_LUT
+                zvp_ui_overlay_lut_badge_sync(ui, show_lut_badge, rt);
+#endif
                 for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
                     if (k_page_ops[i] && k_page_ops[i]->sync_overlay) {
                         k_page_ops[i]->sync_overlay(ui, rt);
@@ -642,6 +660,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
                 zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pb_x, pb_y, pb_w, pb_h);
 #endif
                 zvp_ui_overlay_status_sync(ui, show_status, rt);
+#if ZVP_FEAT_LUT
+                zvp_ui_overlay_lut_badge_sync(ui, show_lut_badge, rt);
+#endif
 #if ZVP_FEAT_ZOOM_LEVER
                 sync_mode_dial_visual(ui, rt, show_dial, zvp_monotonic_ms());
 #endif
@@ -670,14 +691,17 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
                                   ZVP_FBRK_HUD_X, ZVP_FBRK_HUD_Y,
                                   ZVP_FBRK_HUD_W, ZVP_FBRK_HUD_H);
 #if ZVP_FEAT_POSE_GUIDE
-        bool show_pose_picker = zvp_ui_pose_picker_is_open(show_pose);
-        zvp_input_set_extra_float(&rt->input, 4u, show_pose,
+        /* 零浮窗纯净取景态：拍摄界面不占任何触控热区（slots 4..6 全关），同步输入接管标志 */
+        zvp_input_set_pose_runtime_flags(&rt->input, show_pose,
+                                         rt->pose.cfg.rocker_switch != 0u,
+                                         rt->pose.cfg.param_fade != 0u);
+        zvp_input_set_extra_float(&rt->input, 4u, false,
                                   ZVP_POSE_TOP_BAR_X, ZVP_POSE_TOP_BAR_Y,
                                   ZVP_POSE_TOP_BAR_W, ZVP_POSE_TOP_BAR_H);
-        zvp_input_set_extra_float(&rt->input, 5u, show_pose,
+        zvp_input_set_extra_float(&rt->input, 5u, false,
                                   ZVP_POSE_BOT_BAR_X, ZVP_POSE_BOT_BAR_Y,
                                   ZVP_POSE_BOT_BAR_W, ZVP_POSE_BOT_BAR_H);
-        zvp_input_set_extra_float(&rt->input, 6u, show_pose_picker,
+        zvp_input_set_extra_float(&rt->input, 6u, false,
                                   ZVP_POSE_PICKER_X, ZVP_POSE_PICKER_Y,
                                   ZVP_POSE_PICKER_W, ZVP_POSE_PICKER_H);
 #endif
@@ -700,7 +724,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
                                   ZVP_FBRK_HUD_X, ZVP_FBRK_HUD_Y,
                                   ZVP_FBRK_HUD_W, ZVP_FBRK_HUD_H);
 #if ZVP_FEAT_POSE_GUIDE
-        (void)zvp_ui_pose_picker_is_open(false);
+        zvp_input_set_pose_runtime_flags(&rt->input, false,
+                                         rt->pose.cfg.rocker_switch != 0u,
+                                         rt->pose.cfg.param_fade != 0u);
         zvp_input_set_extra_float(&rt->input, 4u, false,
                                   ZVP_POSE_TOP_BAR_X, ZVP_POSE_TOP_BAR_Y,
                                   ZVP_POSE_TOP_BAR_W, ZVP_POSE_TOP_BAR_H);
@@ -728,6 +754,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
 #endif
             zvp_ui_overlay_status_sync(ui, false, rt);
+#if ZVP_FEAT_LUT
+            zvp_ui_overlay_lut_badge_sync(ui, false, rt);
+#endif
             for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
                 if (k_page_ops[i] && k_page_ops[i]->sync_overlay) {
                     k_page_ops[i]->sync_overlay(ui, rt);
@@ -738,6 +767,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
 #endif
             zvp_ui_overlay_status_sync(ui, false, rt);
+#if ZVP_FEAT_LUT
+            zvp_ui_overlay_lut_badge_sync(ui, false, rt);
+#endif
         }
 #if ZVP_FEAT_ZOOM_LEVER
         sync_mode_dial_visual(ui, rt, false, 0u);
@@ -917,6 +949,9 @@ void zvp_ui_reset_state(zvp_ui_t *ui)
 #endif
 #if ZVP_FEAT_ASPECT
     zvp_ui_aspect_workbench_reset_state();
+#endif
+#if ZVP_FEAT_FILE_SHARE
+    zvp_ui_share_reset_state();
 #endif
     if (ui) {
         zvp_ui_page_t def_page = default_vis_page();

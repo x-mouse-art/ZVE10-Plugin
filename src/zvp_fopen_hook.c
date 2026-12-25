@@ -48,12 +48,22 @@ static volatile unsigned int g_zvp_adf_mask = 0;
 static volatile unsigned int g_zvp_audio_pin_stopped = 0;
 static volatile unsigned int g_zvp_audio_resume_seq = 0;
 static volatile unsigned int g_zvp_audio_resume_reasons = 0;
+static volatile unsigned int g_zvp_last_snd_mem_pool = 0u;
+static volatile unsigned int g_zvp_app_block_bytes = 0u;
+static volatile unsigned int g_zvp_pin_block_bytes = 0u;
+static volatile unsigned int g_zvp_phycmem_diag_count = 0u;
 
 void zvp_sound_hook_reset(void)
 {
     __atomic_store_n(&g_zvp_pending_adf_load, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&g_zvp_adf_mask, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&g_zvp_audio_pin_stopped, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_zvp_last_snd_mem_pool, 0u, __ATOMIC_RELEASE);
+}
+
+uint32_t zvp_sound_hook_get_app_block_bytes(void)
+{
+    return (uint32_t)__atomic_load_n(&g_zvp_app_block_bytes, __ATOMIC_ACQUIRE);
 }
 
 uint32_t zvp_sound_hook_get_resume_seq(void)
@@ -338,6 +348,9 @@ int _ZN11ObjAvbbcCmn10OsalSndMsgEjPKhj(void *self, unsigned int msg_id,
     } else if (data && len >= 8u && (msg_id & 0x0fffffffu) == 0x0061003cu && data[0] == 0x01u) {
         unsigned int pool = (unsigned int)data[4] | ((unsigned int)data[5] << 8) |
                             ((unsigned int)data[6] << 16) | ((unsigned int)data[7] << 24);
+        if (pool == 0x00070817u || pool == 0x00072317u) {
+            __atomic_store_n(&g_zvp_last_snd_mem_pool, pool, __ATOMIC_RELEASE);
+        }
         if (pool == 0x00214e17u &&
             __atomic_load_n(&g_zvp_adf_mask, __ATOMIC_ACQUIRE) != 0u &&
             __atomic_exchange_n(&g_zvp_audio_pin_stopped, 0u, __ATOMIC_ACQ_REL) != 0u) {
@@ -407,6 +420,48 @@ int _ZN11ObjAvbbcCmn10OsalSndMsgEjPKhj(void *self, unsigned int msg_id,
 #endif
     return rc;
 }
+
+#if !defined(ZVP_HOST_TEST) && !defined(_WIN32) && ZVP_FEAT_SOUND
+typedef void *(*zvp_fn_phycmem_ctor_t)(void *self, unsigned int phys_addr,
+                                       unsigned int size, unsigned int cache_mode,
+                                       unsigned int id);
+
+void *_ZN12AvbbcPhycMemC1EjjNS_10CACHE_MODEEj(void *self, unsigned int phys_addr,
+                                             unsigned int size, unsigned int cache_mode,
+                                             unsigned int id)
+{
+    static zvp_fn_phycmem_ctor_t real_fn = NULL;
+    zvp_fn_phycmem_ctor_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (zvp_fn_phycmem_ctor_t)dlsym(RTLD_NEXT, "_ZN12AvbbcPhycMemC1EjjNS_10CACHE_MODEEj");
+        if (fn) {
+            __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+        }
+    }
+    if (!zvp_runtime_is_bypassed() && id == 41u && size >= 1024u) {
+        unsigned int pool = __atomic_exchange_n(&g_zvp_last_snd_mem_pool, 0u, __ATOMIC_ACQ_REL);
+        bool changed = false;
+        const char *tag = "UNK";
+        if (pool == 0x00070817u) {
+            tag = "APP";
+            /* 仅在自定义快门音激活（单独请求 APP 槽位、无开机 PIN/APP 并发交错）时更新上限，
+             * 防止开机阶段 PIN(29,440 B) 异步回包误覆盖 APP(51,200 B) 默认容量 */
+            if (zvp_sound_has_active_remap()) {
+                changed = (__atomic_exchange_n(&g_zvp_app_block_bytes, size, __ATOMIC_ACQ_REL) != size);
+            }
+        } else if (pool == 0x00072317u) {
+            tag = "PIN";
+            changed = (__atomic_exchange_n(&g_zvp_pin_block_bytes, size, __ATOMIC_ACQ_REL) != size);
+        }
+        unsigned int cnt = __atomic_fetch_add(&g_zvp_phycmem_diag_count, 1u, __ATOMIC_RELAXED);
+        if (changed || cnt < 16u) {
+            zvp_logf("sound DMM 探测: pool=0x%08x(%s) phys=0x%08x block_size=%u B (0x%x)",
+                     pool, tag, phys_addr, size, size);
+        }
+    }
+    return fn ? fn(self, phys_addr, size, cache_mode, id) : self;
+}
+#endif
 
 /* ============================================================================
  * Sony InfraFsys 打开钩子：回放时播放器通过 Fsys_Open 读取 JPEG，

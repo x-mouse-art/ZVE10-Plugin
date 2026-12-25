@@ -39,7 +39,11 @@ jobs:
 
       - name: Build & run ctest
         run: |
-          cmake -G Ninja -B build-host -DZVP_BUILD_HOST_TESTS=ON -DZVP_PROFILE=${{ matrix.profile }}
+          FEAT_EXTRA=""
+          if [ "${{ matrix.profile }}" = "FULL" ]; then
+            FEAT_EXTRA="-DZVP_FEAT_CRAW=ON"
+          fi
+          cmake -G Ninja -B build-host -DZVP_BUILD_HOST_TESTS=ON -DZVP_PROFILE=${{ matrix.profile }} ${FEAT_EXTRA}
           cmake --build build-host -j"$(nproc)"
           ctest --test-dir build-host --output-on-failure
 
@@ -54,43 +58,73 @@ jobs:
           - profile: FULL
             slug: full
             lang: zh
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+            feat_flags: "-DZVP_FEAT_CRAW=ON"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
+          - profile: FULL
+            slug: full
+            lang: tw
+            feat_flags: "-DZVP_FEAT_CRAW=ON"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=ON"
           - profile: FULL
             slug: full
             lang: en
-            lang_flags: "-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+            feat_flags: "-DZVP_FEAT_CRAW=ON"
+            lang_flags: "-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           - profile: FULL
             slug: full
             lang: vi
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+            feat_flags: "-DZVP_FEAT_CRAW=ON"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           - profile: FULL
             slug: full
             lang: ja
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=ON -DZVP_LANG_TH=OFF"
+            feat_flags: "-DZVP_FEAT_CRAW=ON"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=ON -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           - profile: FULL
             slug: full
             lang: th
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=ON"
+            feat_flags: "-DZVP_FEAT_CRAW=ON"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=ON -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
+          - profile: FULL
+            slug: full
+            lang: id
+            feat_flags: "-DZVP_FEAT_CRAW=ON"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=ON -DZVP_LANG_TW=OFF"
           - profile: LITE
             slug: lite
             lang: zh
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+            feat_flags: ""
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
+          - profile: LITE
+            slug: lite
+            lang: tw
+            feat_flags: ""
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=ON"
           - profile: LITE
             slug: lite
             lang: en
-            lang_flags: "-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+            feat_flags: ""
+            lang_flags: "-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           - profile: LITE
             slug: lite
             lang: vi
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+            feat_flags: ""
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           - profile: LITE
             slug: lite
             lang: ja
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=ON -DZVP_LANG_TH=OFF"
+            feat_flags: ""
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=ON -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           - profile: LITE
             slug: lite
             lang: th
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=ON"
+            feat_flags: ""
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=ON -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
+          - profile: LITE
+            slug: lite
+            lang: id
+            feat_flags: ""
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=ON -DZVP_LANG_TW=OFF"
 
     steps:
       - name: Checkout repository
@@ -117,6 +151,7 @@ jobs:
           cmake -G Ninja -B build-arm \
             -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake \
             -DZVP_PROFILE=${{ matrix.profile }} \
+            ${{ matrix.feat_flags }} \
             ${{ matrix.lang_flags }} | tee cmake-arm-config.log
           cmake --build build-arm --target zve10plugin -j"$(nproc)"
 
@@ -168,9 +203,43 @@ jobs:
           path: release-out/*
           retention-days: 30
 
+  build-zvp-tool:
+    name: Windows GUI (ZVP-Tool.exe)
+    needs: host-tests
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python unit tests
+        run: |
+          uv run --no-project --with pytest --with numpy --with pillow --with pyusb --with libusb-package python -m pytest tests/test_usb_rec_tools.py tests/test_wifi_shell.py tests/test_cleanup_manifest.py -v
+
+      - name: Build ZVP-Tool.exe (no console)
+        shell: pwsh
+        run: |
+          uv run --no-project --with pyinstaller --with pyusb --with libusb-package --with numpy --with pillow python -m PyInstaller --noconfirm --clean --noconsole --onefile --name ZVP-Tool --paths tools --collect-all libusb_package --distpath release-tool tools/zvp_usb_rec_app.py
+          if (-not (Test-Path "release-tool/ZVP-Tool.exe")) { throw "ZVP-Tool.exe not generated" }
+          Get-Item "release-tool/ZVP-Tool.exe" | Format-List FullName, Length
+
+      - name: Upload ZVP-Tool artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-zvp-tool
+          path: release-tool/ZVP-Tool.exe
+          retention-days: 30
+
   publish-release:
     name: Publish GitHub Release
-    needs: build-arm
+    needs: [build-arm, build-zvp-tool]
     runs-on: ubuntu-24.04
 
     steps:
@@ -184,25 +253,40 @@ jobs:
       - name: Generate unified SHA256SUMS & release notes
         run: |
           cd all-assets
-          sha256sum *.so *.zip | sort > SHA256SUMS.txt
+          sha256sum *.so *.zip *.exe | sort > SHA256SUMS.txt
 
           cat > ../release-notes.md <<'EOF'
-          ## ZVE10-Plugin Prebuilt Binaries (Full & Lite)
+          ## ZVE10-Plugin Prebuilt Binaries (Full & Lite) + ZVP-Tool
 
-          - **Full (`full`)**: All 18 feature modules enabled (LUT V2/V1, Color Pad + Fn long-press, Color Cal, Aspect Mask, Pose Guide, Playback Focus Box, HiRes/OpenGate, Safety Shutter, Focus/Film Bracketing, Double Exposure, Video Metadata Sidecar, Filter Record, Custom Shutter Sound, Zoom Lever / Virtual Mode Dial, CN 5GHz Wi-Fi, Native Menu/Fn Touch).
-          - **Lite (`lite`)**: Core runtime + LUT (V2 & V1 bundles, left-edge swipe drawer, `Fn` key 100% stock passthrough) + Color Calibration / Monitor LUT + Native Menu/Fn Touch.
+          - **Full (`full`)**: All feature modules enabled (LUT V2/V1, Color Pad + Fn long-press, Color Cal, Aspect Mask, Pose Guide, Playback Focus Box, HiRes/OpenGate, Safety Shutter, Focus/Film Bracketing, Double Exposure, Video Metadata Sidecar, Filter Record, Rec AWB/AE Lock, Custom Shutter Sound, Zoom Lever / Virtual Mode Dial, CN 5GHz Wi-Fi, Wireless File Share, Native Menu/Fn Touch, plus experimental **HD 30P `cRAW` USB External Rec**).
+          - **Lite (`lite`)**: Core runtime + LUT (V2 & V1 bundles, left-edge swipe drawer, `Fn` key stock passthrough by default with optional Fn long-press filter toggle in Control page) + Color Calibration / Monitor LUT + Native Menu/Fn Touch.
+          - **`ZVP-Tool.exe` (Windows x64 GUI)**: Standalone no-console companion app for USB PC Remote `cRAW` external recording — live CN/EN toggle, handshake status & non-movie mode warning, multi-clip PC Start/Stop control, remembered custom output directory, and CinemaDNG sequence (+ `.WAV`) unpacking with progress bar (`ZVP_USB_*` prefix, strictly USB-only / zero SD card writes).
+          - **Note**: Current `10-bit` video recording writes **8-bit content inside a 10-bit container** (effective gradation between `8-bit` and true `10-bit`). Added **Traditional Chinese (`tw`)** UI support across all builds.
           - Need a different combination? Use the **Actions -> Custom Plugin Build** workflow to build a custom `.so` directly in GitHub Actions.
 
           | Profile | Language | Size (bytes) | SHA256 (`libzve10plugin.so`) |
           | :---: | :---: | ---: | :--- |
           EOF
 
-          for key in full-zh full-en full-vi full-ja full-th lite-zh lite-en lite-vi lite-ja lite-th; do
+          for key in full-zh full-tw full-en full-vi full-ja full-th full-id lite-zh lite-tw lite-en lite-vi lite-ja lite-th lite-id; do
             if [ -f "row-${key}.md" ]; then
               cat "row-${key}.md" >> ../release-notes.md
             fi
           done
           rm -f row-*.md
+
+          if [ -f "ZVP-Tool.exe" ]; then
+            TOOL_BYTES="$(stat -c '%s' ZVP-Tool.exe)"
+            TOOL_SHA256="$(sha256sum ZVP-Tool.exe | awk '{print $1}')"
+            {
+              echo ""
+              echo "### Windows Companion App"
+              echo ""
+              echo "| File | Size (bytes) | SHA256 |"
+              echo "| :--- | ---: | :--- |"
+              echo "| \`ZVP-Tool.exe\` | \`${TOOL_BYTES}\` | \`${TOOL_SHA256}\` |"
+            } >> ../release-notes.md
+          fi
 
           cat ../release-notes.md >> "$GITHUB_STEP_SUMMARY"
 

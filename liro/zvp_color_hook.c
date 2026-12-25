@@ -196,6 +196,7 @@ static void zvp_clear_coord_lut_slot(zvp_color_shm_t *shm, uint32_t idx)
     shm->coord_stock_lut_ptr[idx] = 0U;
     shm->coord_lut_refresh[idx] = 0U;
     shm->coord_lut_dirty[idx] = 0U;
+    shm->coord_lut_pad[idx] = 0U;
     shm->coord_coef_dirty[idx] = 0U;
     for (j = 0U; j < 5U; ++j) {
         shm->coord_stock_lut_bytes[idx][j] = 0U;
@@ -366,8 +367,32 @@ static void zvp_restore_coord_lut_stock(zvp_color_shm_t *shm,
         shm->coord_lut_dirty[slot_idx] = 0U;
         shm->coord_lut_gen[slot_idx] = 0U;
         shm->coord_lut_refresh[slot_idx] = 0U;
+        shm->coord_lut_pad[slot_idx] = 0U;
     }
     zvp_dmb();
+}
+
+static uint32_t zvp_read_uc_sram(const void *param1)
+{
+    uint32_t p1 = (uint32_t)(uintptr_t)param1;
+    if (p1 < 0x01000000U || p1 >= 0xC0000000U || (p1 & 3U) != 0U || zvp_is_shm_va(p1) != 0U) {
+        return 0xFFU;
+    }
+    const uint8_t *p0 = *(const uint8_t *const *)param1;
+    uint32_t p0_va = (uint32_t)(uintptr_t)p0;
+    if (p0_va < 0x01000000U || p0_va >= 0xC0000000U || zvp_is_shm_va(p0_va) != 0U) {
+        return 0xFFU;
+    }
+    uint8_t s = *(const volatile uint8_t *)(p0 + 0x256U);
+    return (s < 4U) ? (uint32_t)s : 0xFFU;
+}
+
+static uint32_t zvp_is_transition_live_idx(uint32_t orig_idx)
+{
+    /* av-cam.bin 0x63b19b2c 分派：
+     *  - B[1] (idx=10 -> 0x63b19bf8) 永不调用 CC_Conv4，仅清零 coord_out；
+     *  - B[2] (idx=0  -> 0x63b19c02) 条件跳过 CC_Conv4（唤醒/拍后过渡期可连续跑数十帧）。 */
+    return (orig_idx == 10U || orig_idx == 0U) ? 1U : 0U;
 }
 
 typedef struct zvp_pre_state {
@@ -381,13 +406,14 @@ typedef struct zvp_pre_state {
 } zvp_pre_state_t;
 
 enum {
-    ZVP_DIAG_EV_INIT      = (1U << 0),
-    ZVP_DIAG_EV_CAP       = (1U << 1),
-    ZVP_DIAG_EV_GEN_CHG   = (1U << 2),
-    ZVP_DIAG_EV_SLOT_CHG  = (1U << 3),
-    ZVP_DIAG_EV_NEW_COORD = (1U << 4),
-    ZVP_DIAG_EV_PTR_ZERO  = (1U << 5),
-    ZVP_DIAG_EV_EN_DROP   = (1U << 6)
+    ZVP_DIAG_EV_INIT       = (1U << 0),
+    ZVP_DIAG_EV_CAP        = (1U << 1),
+    ZVP_DIAG_EV_GEN_CHG    = (1U << 2),
+    ZVP_DIAG_EV_SLOT_CHG   = (1U << 3),
+    ZVP_DIAG_EV_NEW_COORD  = (1U << 4),
+    ZVP_DIAG_EV_PTR_ZERO   = (1U << 5),
+    ZVP_DIAG_EV_EN_DROP    = (1U << 6),
+    ZVP_DIAG_EV_TRANS_EXIT = (1U << 7)
 };
 
 static void zvp_cc_pre(void *param2, uint32_t is_capture, uint32_t orig_idx, zvp_pre_state_t *pre)
@@ -454,6 +480,13 @@ static void zvp_cc_pre(void *param2, uint32_t is_capture, uint32_t orig_idx, zvp
             if (shm->mode != ZVP_COLOR_MODE_ACTIVE) {
                 shm->coord_coef_dirty[slot_idx] = 0U;
             }
+        }
+        if (shm->coord_lut_dirty[slot_idx] != 0U &&
+            is_capture == 0U &&
+            shm->mode == ZVP_COLOR_MODE_ACTIVE) {
+            /* 清除上一帧由插件置位的 LUT_WRITE_FLAG，防止 orig_fn 条件跳过写盘时自激回环导致每帧 DMA 风暴 */
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_WRITE_FLAG) = 0U;
+            zvp_dmb();
         }
     }
 
@@ -615,6 +648,8 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
     uint32_t ev_triggers = 0U;
     uint8_t do_write = 0U;
     uint8_t mat_skipped = 0U;
+    uint32_t uc_sram = 0xFFU;
+    uint32_t sram_rearm = 0U;
     int16_t stock_mat_copy[9];
     int16_t post_mat[9];
 
@@ -640,6 +675,7 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
 
     if (shm->mode != ZVP_COLOR_MODE_ACTIVE) {
         shm->bypass_hits += 1U;
+        shm->pad1[0] = 0U;
         if (param2 != (void *)0) {
             coord_out = *(uint8_t **)((uint8_t *)param2 + 0x64U);
             if (coord_out != (uint8_t *)0) {
@@ -778,32 +814,85 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
             for (k = 0U; k < ZVP_COLOR_MAT_CACHE_TOTAL_CNT; ++k) {
                 if (zvp_mat_cache_slot(shm, k)->valid != 0U) {
                     shm->coord_lut_refresh[k] = 3U;
+                    shm->coord_lut_pad[k] = 0U;
                 }
             }
             shm->coord_lut_refresh[slot_idx] = 3U;
+            shm->coord_lut_pad[slot_idx] = 0U;
             shm->live_lut_applied_gen = bank->generation;
             shm->live_lut_refresh_left = 3U;
+            /* 拍照后硬件 3D LUT SRAM 可能在 Auto Review / 冲洗期间被清零，而 B[4] 往往早于检视结束就把 3 帧额度耗尽；
+             * 仅在拍照触发后开启短暂窗口（~6s @ 30fps）维持 WF=1，窗口耗尽或切入 B[1]/BYPASS 立即收敛回 WF=0。
+             * 视频/S&Q 永不触发 CAP，100% 保留 Issue #125 零 DMA 稳态。 */
+            shm->pad1[0] = 180U;
             ev_triggers |= ZVP_DIAG_EV_CAP;
         } else {
+            uint32_t is_trans = zvp_is_transition_live_idx(orig_idx);
+            uint32_t prev_is_trans = (shm->diag_inited != 0U)
+                ? zvp_is_transition_live_idx(shm->diag_prev_live_idx)
+                : 0U;
+            uc_sram = zvp_read_uc_sram(param1);
+
             if (*(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_WRITE_FLAG) != 0U) {
                 do_write = 1U;
             }
             if ((bank->flags & ZVP_COLOR_FLAG_FORCE_LUT_WRITE) != 0U) {
                 do_write = 1U;
             }
-            if (shm->coord_lut_gen[slot_idx] != bank->generation) {
+            if (shm->coord_lut_gen[slot_idx] != bank->generation || shm->hw_lut3d_dirty == 0U) {
                 shm->coord_lut_gen[slot_idx] = bank->generation;
                 shm->live_lut_applied_gen = bank->generation;
+                shm->coord_lut_pad[slot_idx] = 0U;
                 need_rearm = 1U;
                 ev_triggers |= ZVP_DIAG_EV_GEN_CHG;
             }
             if (shm->diag_inited != 0U && shm->diag_prev_live_idx != orig_idx) {
                 ev_triggers |= ZVP_DIAG_EV_SLOT_CHG;
             }
-            if (shm->sampled_stock_lut_ptr == 0U || zvp_is_zero_lut_va(shm, shm->sampled_stock_lut_ptr) != 0U) {
+            /* Issue #125: 0x63aff918 稳态（含 S&Q / 录像）每帧都会写 LUT_PTR=0, WF=0 以沿用 SRAM 中已加载的 3D LUT；
+             * 严禁仅因 PTR==0 就每帧置 WF=1 发起 1620B DMA（会与 ISP 扫描行竞争并烧出闪动黑线）。
+             * 仅在刚切入 VTable B[1] (orig_idx==10, 0x63de87b6 全清零) 或检测到 BYPASS 零恒等冲洗表时重武装。 */
+            if ((orig_idx == 10U &&
+                 (shm->diag_inited == 0U || shm->diag_prev_live_idx != 10U) &&
+                 shm->sampled_stock_lut_ptr == 0U &&
+                 shm->sampled_stock_lut_en == 0U) ||
+                zvp_is_zero_lut_va(shm, shm->sampled_stock_lut_ptr) != 0U) {
                 need_rearm = 1U;
+                shm->coord_lut_pad[slot_idx] = 0U;
                 shm->lut_reset_hits += 1U;
                 ev_triggers |= ZVP_DIAG_EV_PTR_ZERO;
+            }
+            /* 修复唤醒/拍后预览掉色与分屏：B[1]/B[2] 过渡帧可能连续执行数十帧并提前耗尽 3 帧刷新配额，
+             * 一旦离开过渡槽位进入实际调用 CC_Conv4 的提交槽位，全量重武装所有已缓存 LiveView 槽位与 uc_SRAM 掩码。 */
+            if (prev_is_trans != 0U && is_trans == 0U) {
+                uint32_t k;
+                for (k = 0U; k < ZVP_COLOR_MAT_CACHE_TOTAL_CNT; ++k) {
+                    if (zvp_mat_cache_slot(shm, k)->valid != 0U) {
+                        shm->coord_lut_refresh[k] = 3U;
+                        shm->coord_lut_pad[k] = 0U;
+                    }
+                }
+                need_rearm = 1U;
+                ev_triggers |= ZVP_DIAG_EV_TRANS_EXIT;
+            }
+            /* 跟踪硬件 3D LUT SRAM 索引 uc_SRAM ([param1->0 + 0x256] ∈ {0..3})：
+             * 4K 双管线 / 模式切换首次见到新 SRAM Bank 时补刷 3 帧，全部已见后稳态零 DMA。 */
+            if (is_trans == 0U && uc_sram < 4U) {
+                uint8_t sbit = (uint8_t)(1U << uc_sram);
+                if ((shm->coord_lut_pad[slot_idx] & sbit) == 0U) {
+                    shm->coord_lut_pad[slot_idx] |= sbit;
+                    need_rearm = 1U;
+                    sram_rearm = 1U;
+                }
+            }
+
+            if (orig_idx == 10U) {
+                /* 切入 B[1]（如模式切换/进出视频或 S&Q）立即终止拍后补刷窗口，交由 TRANS_EXIT 执行标准 3 帧重武装 */
+                shm->pad1[0] = 0U;
+            }
+            if (is_trans == 0U && shm->pad1[0] > 0U) {
+                shm->pad1[0] -= 1U;
+                do_write = 1U;
             }
 
             if (need_rearm != 0U) {
@@ -822,6 +911,7 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
         }
         shm->lut3d_writes += 1U;
     } else {
+        shm->pad1[0] = 0U;
         zvp_restore_coord_lut_stock(shm, coord_out, slot_idx);
         if (is_capture != 0U) {
             ev_triggers |= ZVP_DIAG_EV_CAP;
@@ -841,7 +931,7 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
         shm->diag_prev_coord_va = coord_va;
     }
 
-    if (ev_triggers != 0U) {
+    if (ev_triggers != 0U || sram_rearm != 0U) {
         uint32_t seq = shm->diag_seq;
         zvp_color_diag_event_t *ev = &shm->diag_events[seq & (ZVP_COLOR_DIAG_EVENTS_MAX - 1U)];
         uint32_t meta = (ev_triggers & 0xFFU)
@@ -852,7 +942,10 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
                       | ((do_write != 0U ? 1U : 0U) << 19)
                       | (((pre != (const zvp_pre_state_t *)0 && pre->mat_restored != 0U) ? 1U : 0U) << 20)
                       | ((mat_skipped != 0U ? 1U : 0U) << 21)
-                      | ((active & 1U) << 22);
+                      | ((active & 1U) << 22)
+                      | (((uc_sram < 4U) ? uc_sram : 0U) << 23)
+                      | (((uc_sram < 4U) ? 1U : 0U) << 25)
+                      | ((sram_rearm & 1U) << 26);
         ev->seq = seq;
         ev->flags = meta;
         ev->coord_va = coord_va;

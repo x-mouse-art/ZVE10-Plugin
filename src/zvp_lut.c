@@ -583,7 +583,7 @@ static int parse_bundle_into_ctx(zvp_lut_ctx_t *ctx, const uint8_t *bytes, size_
         ctx->default_adjust[i].strength10 = 10u;
         ctx->adjust[i].strength10 = 10u;
     }
-    snprintf(ctx->look_names[0], sizeof(ctx->look_names[0]), "%s", ZVP_TR("关闭滤镜 (原厂)", "Filter OFF (Stock)", "Tắt lọc (màu gốc)", "フィルタ切 (純正)", "ปิดฟิลเตอร์ (เดิม)"));
+    snprintf(ctx->look_names[0], sizeof(ctx->look_names[0]), "%s", ZVP_TR("关闭滤镜 (原厂)", "Filter OFF (Stock)", "Tắt lọc (màu gốc)", "フィルタ切 (純正)", "ปิดฟิลเตอร์ (เดิม)", "Filter OFF (Bawaan)", "關閉濾鏡 (原廠)"));
     snprintf(ctx->look_short_names[0], sizeof(ctx->look_short_names[0]), "%s", "OFF");
 
     uint32_t ver = rd_le32(bytes + 8);
@@ -1522,6 +1522,85 @@ static int parse_and_validate_hook_header(const zvp_lut_ctx_t *ctx, zvp_color_he
     return 0;
 }
 
+/* Issue #127: 硬件 5x9x9 3D LUT 暗部(iy=0)/亮部(iy=4) 亮度偏移安全域钳位 + EC_Gamma 高光无损补偿。
+ * 实机全量排查证实：
+ *   1) iy=0 深负偏移与 iy=4 正偏移会在 LiveView 强反差边缘引发下溢/上溢闪烁；
+ *   2) iy=4 近中性白点 (icb,icr in 3..5) 一旦低于 -13（如阿莱/V-Log-Alchemy 的 -16..-54），
+ *      同样会在高光区域触发闪烁/横线异常（原厂 Standard 中心白点为 0、3x3 中心域为 [-10, 0]）。
+ * 这里将 iy=4 中性白点钳回 [-8, 0]（3x3 中心域钳回 [-10, 0]），同时把被抬升的那部分高光压暗
+ * 精确折算回 EC_Gamma (Y > 192 段)，在 0 误差保留电影高光滚降的前提下彻底消除闪烁。 */
+static void transfer_iy4_luma_to_ec_gamma(uint32_t ec_y96[96], int32_t dy3_n, int32_t dy4_old, int32_t dy4_new)
+{
+    double s_old = 64.0 + (double)(dy4_old - dy3_n);
+    double s_new = 64.0 + (double)(dy4_new - dy3_n);
+    if (s_old <= 1.0 || s_new <= s_old) {
+        return;
+    }
+    double ratio = s_old / s_new;
+    const double y192_ec = 192.0 * 65500.0 / 255.0;
+    for (uint32_t i = 0u; i < 96u; i++) {
+        double v = (double)ec_y96[i];
+        if (v > y192_ec) {
+            double vn = y192_ec + (v - y192_ec) * ratio;
+            int32_t qi = clamp_i32(round_i32(vn), 0, 65500);
+            if (i > 0u && (uint32_t)qi < ec_y96[i - 1u]) {
+                qi = (int32_t)ec_y96[i - 1u];
+            }
+            ec_y96[i] = (uint32_t)qi;
+        }
+    }
+}
+
+static void sanitize_lut3d_hw_bounds_and_ec(zvp_color_bank_t *bank)
+{
+    uint32_t *lut3d_hw = bank->lut3d_hw;
+    uint16_t idx3_n = g_zvp_stock_lut3d_perm[3u * 81u + 4u * 9u + 4u];
+    uint16_t idx4_n = g_zvp_stock_lut3d_perm[4u * 81u + 4u * 9u + 4u];
+    int32_t dy3_n = (idx3_n < ZVP_COLOR_LUT3D_ENTRIES) ? (int32_t)sign_ext7(lut3d_hw[idx3_n] >> 16) : 0;
+    int32_t dy4_n_raw = (idx4_n < ZVP_COLOR_LUT3D_ENTRIES) ? (int32_t)sign_ext7(lut3d_hw[idx4_n] >> 16) : 0;
+    int32_t shift4 = (dy4_n_raw < -8) ? (-8 - dy4_n_raw) : 0;
+
+    if (shift4 > 0 && (bank->ch_mask & ZVP_COLOR_CH_GAMMA96) != 0u) {
+        transfer_iy4_luma_to_ec_gamma(bank->ec_rec_sub0.y, dy3_n, dy4_n_raw, -8);
+        transfer_iy4_luma_to_ec_gamma(bank->ec_rec_sub1.y, dy3_n, dy4_n_raw, -8);
+    }
+
+    for (uint32_t icb = 0u; icb < 9u; icb++) {
+        for (uint32_t icr = 0u; icr < 9u; icr++) {
+            uint16_t idx0 = g_zvp_stock_lut3d_perm[0u * 81u + icb * 9u + icr];
+            if (idx0 < ZVP_COLOR_LUT3D_ENTRIES) {
+                uint32_t w = lut3d_hw[idx0];
+                int32_t dy = (int32_t)sign_ext7(w >> 16);
+                if (dy < -2) {
+                    int32_t dcb = (int32_t)sign_ext7(w >> 8);
+                    int32_t dcr = (int32_t)sign_ext7(w);
+                    lut3d_hw[idx0] = pack_lut3d_word(-2, dcb, dcr);
+                }
+            }
+            uint16_t idx4 = g_zvp_stock_lut3d_perm[4u * 81u + icb * 9u + icr];
+            if (idx4 < ZVP_COLOR_LUT3D_ENTRIES) {
+                uint32_t w = lut3d_hw[idx4];
+                int32_t dy = (int32_t)sign_ext7(w >> 16);
+                int32_t new_dy = dy + shift4;
+                if (new_dy > 0) {
+                    new_dy = 0;
+                }
+                if (icb >= 3u && icb <= 5u && icr >= 3u && icr <= 5u) {
+                    int32_t floor_dy = (icb == 4u && icr == 4u) ? -8 : -10;
+                    if (new_dy < floor_dy) {
+                        new_dy = floor_dy;
+                    }
+                }
+                if (new_dy != dy) {
+                    int32_t dcb = (int32_t)sign_ext7(w >> 8);
+                    int32_t dcr = (int32_t)sign_ext7(w);
+                    lut3d_hw[idx4] = pack_lut3d_word(new_dy, dcb, dcr);
+                }
+            }
+        }
+    }
+}
+
 static void packet_to_bank(const zvp_lut_slot_packet_t *pkt, uint32_t gen, zvp_color_bank_t *out_bank)
 {
     memset(out_bank, 0, sizeof(*out_bank));
@@ -1540,6 +1619,9 @@ static void packet_to_bank(const zvp_lut_slot_packet_t *pkt, uint32_t gen, zvp_c
 
     memcpy(out_bank->ec_rec_sub0.y, pkt->ec_sub0_y96, sizeof(out_bank->ec_rec_sub0.y));
     memcpy(out_bank->ec_rec_sub1.y, pkt->ec_sub1_y96, sizeof(out_bank->ec_rec_sub1.y));
+    if ((out_bank->ch_mask & ZVP_COLOR_CH_LUT3D) != 0u) {
+        sanitize_lut3d_hw_bounds_and_ec(out_bank);
+    }
     for (uint32_t i = 0u; i < 9u; i++) {
         out_bank->ec_rec_sub0.exps[i] = (uint32_t)pkt->ec_sub0_exps[i];
         out_bank->ec_rec_sub1.exps[i] = (uint32_t)pkt->ec_sub1_exps[i];
@@ -1723,6 +1805,12 @@ static void refresh_preview_if_needed(zvp_lut_ctx_t *ctx, uint32_t sel)
     }
     zvp_lut_preview_info_t info;
     memset(&info, 0, sizeof(info));
+    if (ctx->preview_hold) {
+        /* 唤醒静默期：原厂视图管线可能尚未重建完成，暂缓原生调用，由上层在窗口结束后补刷 */
+        info.rc = -EAGAIN;
+        ctx->last_preview = info;
+        return;
+    }
     int rc = ctx->ops.refresh_preview(ctx->sharpness[sel], &ctx->native_sharpness, &info);
     if (info.rc == 0 && rc != 0) {
         info.rc = rc;
@@ -1741,14 +1829,14 @@ void zvp_lut_init(zvp_lut_ctx_t *ctx, const zvp_lut_platform_ops_t *ops)
     }
     ctx->native_sharpness = ZVP_LUT_SHARPNESS_NATIVE;
     ctx->num_slots = 1u;
-    snprintf(ctx->look_names[0], sizeof(ctx->look_names[0]), "%s", ZVP_TR("关闭滤镜 (原厂)", "Filter OFF (Stock)", "Tắt lọc (màu gốc)", "フィルタ切 (純正)", "ปิดฟิลเตอร์ (เดิม)"));
+    snprintf(ctx->look_names[0], sizeof(ctx->look_names[0]), "%s", ZVP_TR("关闭滤镜 (原厂)", "Filter OFF (Stock)", "Tắt lọc (màu gốc)", "フィルタ切 (純正)", "ปิดฟิลเตอร์ (เดิม)", "Filter OFF (Bawaan)", "關閉濾鏡 (原廠)"));
     snprintf(ctx->look_short_names[0], sizeof(ctx->look_short_names[0]), "%s", "OFF");
     for (uint32_t i = 0u; i < ZVP_LUT_NUM_SLOTS; i++) {
         ctx->sharpness[i] = (i == 0u) ? ZVP_LUT_SHARPNESS_NATIVE : 0;
         ctx->default_adjust[i].strength10 = 10u;
         ctx->adjust[i].strength10 = 10u;
     }
-    snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("待机 · 按需挂载色彩引擎", "Standby · Lazy load color engine", "Chờ · Nạp bộ xử lý màu khi cần", "待機 · 必要時に色エンジン起動", "พร้อม · โหลดระบบสีเมื่อใช้งาน"));
+    snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("待机 · 按需挂载色彩引擎", "Standby · Lazy load color engine", "Chờ · Nạp bộ xử lý màu khi cần", "待機 · 必要時に色エンジン起動", "พร้อม · โหลดระบบสีเมื่อใช้งาน", "Siaga · Mesin warna tunda", "待機 · 按需掛載色彩引擎"));
     ctx->initialized = true;
 }
 
@@ -1839,14 +1927,14 @@ int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
 
     if (!disk_ok) {
         if (!refresh_data || refresh_len == 0u) {
-            snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("未找到有效 ZPLOOK01 滤镜包", "No valid ZPLOOK01 bundle", "Thiếu gói ZPLOOK01 hợp lệ", "有効な ZPLOOK01 パックなし", "ไม่พบแพ็ก ZPLOOK01 ที่ถูกต้อง"));
+            snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("未找到有效 ZPLOOK01 滤镜包", "No valid ZPLOOK01 bundle", "Thiếu gói ZPLOOK01 hợp lệ", "有効な ZPLOOK01 パックなし", "ไม่พบแพ็ก ZPLOOK01 ที่ถูกต้อง", "Paket ZPLOOK01 tidak valid", "未找到有效 ZPLOOK01 濾鏡包"));
             return -ENOENT;
         }
         int prc = parse_bundle_into_ctx(ctx,
                                         (const uint8_t *)refresh_data,
                                         refresh_len);
         if (prc != 0) {
-            snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("内嵌滤镜包校验失败 rc=%d", "Embedded bundle invalid rc=%d", "Gói cài sẵn lỗi (%d)", "内蔵パック検証失敗 rc=%d", "แพ็กในตัวผิดพลาด rc=%d"), prc);
+            snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("内嵌滤镜包校验失败 rc=%d", "Embedded bundle invalid rc=%d", "Gói cài sẵn lỗi (%d)", "内蔵パック検証失敗 rc=%d", "แพ็กในตัวผิดพลาด rc=%d", "Paket bawaan rusak rc=%d", "內嵌濾鏡包校驗失敗 rc=%d"), prc);
             return prc;
         }
         ctx->bundle_from_embedded = true;
@@ -1857,9 +1945,9 @@ int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
     }
 
     load_cfg_from_disk(ctx);
-    snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("就绪 (%u款%s) · 当前: %s", "Ready (%u%s) · Cur: %s", "Sẵn sàng (%u%s) · %s", "準備完了 (%u種%s) · 現在: %s", "พร้อม (%u%s) · ตอนนี้: %s"),
+    snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("就绪 (%u款%s) · 当前: %s", "Ready (%u%s) · Cur: %s", "Sẵn sàng (%u%s) · %s", "準備完了 (%u種%s) · 現在: %s", "พร้อม (%u%s) · ตอนนี้: %s", "Siap (%u%s) · Kini: %s", "就緒 (%u款%s) · 當前: %s"),
              (unsigned)(ctx->num_slots > 0u ? ctx->num_slots - 1u : 0u),
-             ctx->bundle_from_embedded ? ZVP_TR("/内置", "/Built-in", "/Cài sẵn", "/内蔵", "/ในตัว") : ZVP_TR("/闪存", "/Flash", "/Flash", "/本体", "/แฟลช"),
+             ctx->bundle_from_embedded ? ZVP_TR("/内置", "/Built-in", "/Cài sẵn", "/内蔵", "/ในตัว", "/Bawaan", "/內建") : ZVP_TR("/闪存", "/Flash", "/Flash", "/本体", "/แฟลช", "/Flash", "/快閃記憶體"),
              ctx->look_names[ctx->active_sel]);
     return 0;
 }
@@ -1947,6 +2035,37 @@ int zvp_lut_probe_kernel_intact(zvp_lut_ctx_t *ctx, bool *out_intact)
     return 0;
 }
 
+int zvp_lut_rearm_live_lut3d(zvp_lut_ctx_t *ctx)
+{
+    if (!ctx || !ctx->initialized || !ctx->hook_installed ||
+        !ctx->ops.phys_read || !ctx->ops.phys_write) {
+        return 0;
+    }
+    if (ctx->active_sel == 0u && !ctx->pal_override_active) {
+        return 0;
+    }
+    uint32_t hdr[3] = { 0u, 0u, 0u }; /* magic, proto_ver, mode */
+    if (ctx->ops.phys_read(ZVP_COLOR_SHM_PA, hdr, sizeof(hdr)) != 0) {
+        return -EIO;
+    }
+    if (hdr[0] != ZVP_COLOR_MAGIC || hdr[1] != ZVP_COLOR_PROTO_VER ||
+        hdr[2] != ZVP_COLOR_MODE_ACTIVE) {
+        return 0;
+    }
+
+    uint8_t refs[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+    uint8_t pads[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+    memset(refs, 3u, sizeof(refs));
+    memset(pads, 0u, sizeof(pads));
+    int rc = ctx->ops.phys_write(ZVP_COLOR_SHM_PA + (uint32_t)offsetof(zvp_color_shm_t, coord_lut_refresh),
+                                 refs, sizeof(refs));
+    if (rc == 0) {
+        rc = ctx->ops.phys_write(ZVP_COLOR_SHM_PA + (uint32_t)offsetof(zvp_color_shm_t, coord_lut_pad),
+                                 pads, sizeof(pads));
+    }
+    return rc;
+}
+
 int zvp_lut_ensure_kernel_ready(zvp_lut_ctx_t *ctx)
 {
     if (!ctx || !ctx->initialized) {
@@ -2003,7 +2122,7 @@ int zvp_lut_ensure_kernel_ready(zvp_lut_ctx_t *ctx)
 
     if (!all_ours) {
         ctx->last_hook_rc = -EBUSY;
-        snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("VTable 状态冲突 · 已中止挂载", "VTable mismatch · Hook aborted", "Sai VTable · Đã dừng", "VTable 不一致・フック中止", "VTable ไม่ตรง ยกเลิก"));
+        snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("VTable 状态冲突 · 已中止挂载", "VTable mismatch · Hook aborted", "Sai VTable · Đã dừng", "VTable 不一致・フック中止", "VTable ไม่ตรง ยกเลิก", "VTable konflik · Hook batal", "VTable 狀態衝突 · 已中止掛載"));
         return -EBUSY;
     }
 
@@ -2047,7 +2166,7 @@ int zvp_lut_ensure_kernel_ready(zvp_lut_ctx_t *ctx)
                 need_ec_restore = true;
             } else {
                 ctx->last_hook_rc = -EBUSY;
-                snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("EC目录状态异常 · 已中止挂载", "EC dir mismatch · Hook aborted", "Sai thư mục EC · Đã dừng", "ECディレクトリ異常・中止", "ไดเรกทอรี EC ผิดปกติ ยกเลิก"));
+                snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("EC目录状态异常 · 已中止挂载", "EC dir mismatch · Hook aborted", "Sai thư mục EC · Đã dừng", "ECディレクトリ異常・中止", "ไดเรกทอรี EC ผิดปกติ ยกเลิก", "Dir EC salah · Hook batal", "EC目錄狀態異常 · 已中止掛載"));
                 return -EBUSY;
             }
         }
@@ -2157,7 +2276,7 @@ int zvp_lut_select_slot(zvp_lut_ctx_t *ctx, uint32_t sel, bool persist_cfg, bool
         } else {
             ctx->cfg_dirty = true;
         }
-        snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("已关闭滤镜 · 保持原厂成像", "Filter OFF · Stock look", "Tắt lọc · Màu gốc", "フィルタ切 · 純正画質", "ปิดฟิลเตอร์ · สีเดิมกล้อง"));
+        snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("已关闭滤镜 · 保持原厂成像", "Filter OFF · Stock look", "Tắt lọc · Màu gốc", "フィルタ切 · 純正画質", "ปิดฟิลเตอร์ · สีเดิมกล้อง", "Filter OFF · Warna asli", "已關閉濾鏡 · 保持原廠成像"));
         return 0;
     }
 
@@ -2168,7 +2287,7 @@ int zvp_lut_select_slot(zvp_lut_ctx_t *ctx, uint32_t sel, bool persist_cfg, bool
 
     int arc = apply_kernel_selection(ctx, sel);
     if (arc != 0) {
-        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("应用滤镜[%u]失败 rc=%d", "Apply filter[%u] failed rc=%d", "Lỗi áp bộ lọc [%u] (%d)", "フィルタ[%u]適用失敗 rc=%d", "ใช้ฟิลเตอร์[%u] พลาด rc=%d"), (unsigned)sel, arc);
+        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("应用滤镜[%u]失败 rc=%d", "Apply filter[%u] failed rc=%d", "Lỗi áp bộ lọc [%u] (%d)", "フィルタ[%u]適用失敗 rc=%d", "ใช้ฟิลเตอร์[%u] พลาด rc=%d", "Gagal filter[%u] rc=%d", "應用濾鏡[%u]失敗 rc=%d"), (unsigned)sel, arc);
         return arc;
     }
 
@@ -2183,9 +2302,9 @@ int zvp_lut_select_slot(zvp_lut_ctx_t *ctx, uint32_t sel, bool persist_cfg, bool
     }
 
     if (sel == 0u) {
-        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("已关闭滤镜 (preview rc=%d)", "Filter OFF (preview rc=%d)", "Tắt lọc (xem thử %d)", "フィルタ切 (preview rc=%d)", "ปิดฟิลเตอร์ (พรีวิว rc=%d)"), ctx->last_preview.rc);
+        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("已关闭滤镜 (preview rc=%d)", "Filter OFF (preview rc=%d)", "Tắt lọc (xem thử %d)", "フィルタ切 (preview rc=%d)", "ปิดฟิลเตอร์ (พรีวิว rc=%d)", "Filter OFF (preview rc=%d)", "已關閉濾鏡 (preview rc=%d)"), ctx->last_preview.rc);
     } else {
-        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("已启用 [%u/%u] %s", "Active [%u/%u] %s", "Đang dùng [%u/%u] %s", "有効 [%u/%u] %s", "ใช้งาน [%u/%u] %s"),
+        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("已启用 [%u/%u] %s", "Active [%u/%u] %s", "Đang dùng [%u/%u] %s", "有効 [%u/%u] %s", "ใช้งาน [%u/%u] %s", "Aktif [%u/%u] %s", "已啟用 [%u/%u] %s"),
                  (unsigned)sel, (unsigned)(ctx->num_slots - 1u), ctx->look_names[sel]);
     }
     return 0;
@@ -2258,7 +2377,7 @@ int zvp_lut_force_refresh(zvp_lut_ctx_t *ctx)
         (void)apply_kernel_selection(ctx, 0u);
     }
     refresh_preview_if_needed(ctx, ctx->active_sel);
-    snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("刷新预览完成 rc=%d (style=%d)", "Preview updated rc=%d (style=%d)", "Đã xem thử %d (kiểu=%d)", "プレビュー更新 rc=%d (style=%d)", "อัปเดตพรีวิว rc=%d (style=%d)"),
+    snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("刷新预览完成 rc=%d (style=%d)", "Preview updated rc=%d (style=%d)", "Đã xem thử %d (kiểu=%d)", "プレビュー更新 rc=%d (style=%d)", "อัปเดตพรีวิว rc=%d (style=%d)", "Pratinjau ok rc=%d (style=%d)", "重新整理預覽完成 rc=%d (style=%d)"),
              ctx->last_preview.rc, ctx->last_preview.style);
     return ctx->last_preview.rc;
 }
@@ -2746,7 +2865,7 @@ int zvp_lut_full_reset(zvp_lut_ctx_t *ctx)
         (void)ctx->ops.remove_file(ZVP_LUT_CFG_PATH);
         (void)ctx->ops.remove_file(ZVP_LUT_BUNDLE_PATH);
     }
-    snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("已恢复出厂滤镜与默认包", "Filters & bundle reset to stock", "Đã khôi phục bộ lọc và gói gốc", "フィルタと既定パックを初期化", "รีเซ็ตฟิลเตอร์เป็นค่าโรงงานแล้ว"));
+    snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("已恢复出厂滤镜与默认包", "Filters & bundle reset to stock", "Đã khôi phục bộ lọc và gói gốc", "フィルタと既定パックを初期化", "รีเซ็ตฟิลเตอร์เป็นค่าโรงงานแล้ว", "Filter & paket direset", "已恢復出廠濾鏡與預設包"));
     return rc;
 }
 
@@ -2844,21 +2963,21 @@ int zvp_lut_scan_sd_bundles(zvp_lut_ctx_t *ctx,
     uint32_t total = sd_cnt;
     append_embedded_item(ctx, out_items, max_items, &total,
                          ctx->ops.default_bundle_data, ctx->ops.default_bundle_len,
-                         ZVP_TR("内置 V2", "Built V2", "Gói V2", "内蔵 V2", "ในตัว V2"), ZVP_LUT_EMBED_DEFAULT_PATH, 1u);
+                         ZVP_TR("内置 V2", "Built V2", "Gói V2", "内蔵 V2", "ในตัว V2", "Bawaan V2", "內建 V2"), ZVP_LUT_EMBED_DEFAULT_PATH, 1u);
     if (has_legacy_v1) {
         append_embedded_item(ctx, out_items, max_items, &total,
                              ctx->ops.legacy_v1_bundle_data, ctx->ops.legacy_v1_bundle_len,
-                             ZVP_TR("内置 V1", "Built V1", "Gói V1", "内蔵 V1", "ในตัว V1"), ZVP_LUT_EMBED_LEGACY_V1_PATH, 4u);
+                             ZVP_TR("内置 V1", "Built V1", "Gói V1", "内蔵 V1", "ในตัว V1", "Bawaan V1", "內建 V1"), ZVP_LUT_EMBED_LEGACY_V1_PATH, 4u);
     }
     if (has_fuji12) {
         append_embedded_item(ctx, out_items, max_items, &total,
                              ctx->ops.fuji12_bundle_data, ctx->ops.fuji12_bundle_len,
-                             ZVP_TR("内置富士12", "Built-in F12", "Gói Fuji 12", "内蔵 Fuji12", "ในตัว F12"), ZVP_LUT_EMBED_FUJI12_PATH, 2u);
+                             ZVP_TR("内置富士12", "Built-in F12", "Gói Fuji 12", "内蔵 Fuji12", "ในตัว F12", "Bawaan F12", "內建富士12"), ZVP_LUT_EMBED_FUJI12_PATH, 2u);
     }
     if (has_arri10) {
         append_embedded_item(ctx, out_items, max_items, &total,
                              ctx->ops.arri10_bundle_data, ctx->ops.arri10_bundle_len,
-                             ZVP_TR("内置阿莱10", "Built-in A10", "Gói ARRI 10", "内蔵 ARRI10", "ในตัว A10"), ZVP_LUT_EMBED_ARRI10_PATH, 3u);
+                             ZVP_TR("内置阿莱10", "Built-in A10", "Gói ARRI 10", "内蔵 ARRI10", "ในตัว A10", "Bawaan A10", "內建阿萊10"), ZVP_LUT_EMBED_ARRI10_PATH, 3u);
     }
 
     if (out_count) *out_count = total;
@@ -2877,7 +2996,7 @@ int zvp_lut_hot_import_bytes(zvp_lut_ctx_t *ctx,
     uint32_t new_count = 0u, new_digest = 0u;
     int vrc = zvp_lut_validate_bundle(bytes, size, &new_count, &new_digest);
     if (vrc != 0) {
-        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("滤镜包校验失败 rc=%d", "Bundle verify failed rc=%d", "Gói không hợp lệ (%d)", "パック検証失敗 rc=%d", "ตรวจสอบแพ็กพลาด rc=%d"), vrc);
+        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("滤镜包校验失败 rc=%d", "Bundle verify failed rc=%d", "Gói không hợp lệ (%d)", "パック検証失敗 rc=%d", "ตรวจสอบแพ็กพลาด rc=%d", "Cek paket gagal rc=%d", "濾鏡包校驗失敗 rc=%d"), vrc);
         return vrc;
     }
 
@@ -2959,11 +3078,11 @@ int zvp_lut_hot_import_bytes(zvp_lut_ctx_t *ctx,
         return src;
     }
 
-    const char *src_tag = (ctx->active_embed_kind == 4u) ? ZVP_TR("内置 V1", "Built V1", "Gói V1", "内蔵 V1", "ในตัว V1") :
-                          (ctx->active_embed_kind == 3u) ? ZVP_TR("内置阿莱10", "Built-in A10", "Gói ARRI 10", "内蔵 ARRI10", "ในตัว A10") :
-                          (ctx->active_embed_kind == 2u) ? ZVP_TR("内置富士12", "Built-in F12", "Gói Fuji 12", "内蔵 Fuji12", "ในตัว F12") :
-                          (is_embedded ? ZVP_TR("内置 V2", "Built V2", "Gói V2", "内蔵 V2", "ในตัว V2") : ZVP_TR("SD卡", "SD", "SD", "SD", "SD"));
-    snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("已热导入 %u 款 (%s)", "Imported %u (%s)", "Đã nhập %u (%s)", "%u 種をインポート (%s)", "นำเข้า %u รายการ (%s)"),
+    const char *src_tag = (ctx->active_embed_kind == 4u) ? ZVP_TR("内置 V1", "Built V1", "Gói V1", "内蔵 V1", "ในตัว V1", "Bawaan V1", "內建 V1") :
+                          (ctx->active_embed_kind == 3u) ? ZVP_TR("内置阿莱10", "Built-in A10", "Gói ARRI 10", "内蔵 ARRI10", "ในตัว A10", "Bawaan A10", "內建阿萊10") :
+                          (ctx->active_embed_kind == 2u) ? ZVP_TR("内置富士12", "Built-in F12", "Gói Fuji 12", "内蔵 Fuji12", "ในตัว F12", "Bawaan F12", "內建富士12") :
+                          (is_embedded ? ZVP_TR("内置 V2", "Built V2", "Gói V2", "内蔵 V2", "ในตัว V2", "Bawaan V2", "內建 V2") : ZVP_TR("SD卡", "SD", "SD", "SD", "SD", "SD", "SD卡"));
+    snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("已热导入 %u 款 (%s)", "Imported %u (%s)", "Đã nhập %u (%s)", "%u 種をインポート (%s)", "นำเข้า %u รายการ (%s)", "Diimpor %u (%s)", "已熱匯入 %u 款 (%s)"),
              (unsigned)new_count, src_tag);
     return 0;
 }
@@ -3006,7 +3125,7 @@ int zvp_lut_hot_import_item(zvp_lut_ctx_t *ctx, const zvp_lut_sd_item_t *item)
     int rrc = reader(item->path, tmp, ZVP_LUT_BUNDLE_MAX_BYTES, &got);
     if (rrc != 0) {
         free(tmp);
-        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("读取失败 rc=%d", "Read failed rc=%d", "Lỗi đọc (%d)", "読込失敗 rc=%d", "อ่านไฟล์พลาด rc=%d"), rrc);
+        snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("读取失败 rc=%d", "Read failed rc=%d", "Lỗi đọc (%d)", "読込失敗 rc=%d", "อ่านไฟล์พลาด rc=%d", "Gagal baca rc=%d", "讀取失敗 rc=%d"), rrc);
         return rrc;
     }
     int irc = zvp_lut_hot_import_bytes(ctx, tmp, got, -1, false);
@@ -3354,8 +3473,8 @@ int zvp_lut_toggle_favorite(zvp_lut_ctx_t *ctx, uint32_t slot, bool *out_fav)
         }
     }
     snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-             next_fav ? ZVP_TR("已收藏: %s", "Favorited: %s", "Đã lưu: %s", "お気に入り登録: %s", "เพิ่มรายการโปรด: %s")
-                      : ZVP_TR("已取消收藏: %s", "Unfavorited: %s", "Đã bỏ lưu: %s", "お気に入り解除: %s", "ลบจากรายการโปรด: %s"),
+             next_fav ? ZVP_TR("已收藏: %s", "Favorited: %s", "Đã lưu: %s", "お気に入り登録: %s", "เพิ่มรายการโปรด: %s", "Favorit: %s", "已收藏: %s")
+                      : ZVP_TR("已取消收藏: %s", "Unfavorited: %s", "Đã bỏ lưu: %s", "お気に入り解除: %s", "ลบจากรายการโปรด: %s", "Hapus favorit: %s", "已取消收藏: %s"),
              ctx->look_names[slot]);
     return 0;
 }

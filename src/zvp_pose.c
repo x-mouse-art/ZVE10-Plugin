@@ -278,6 +278,9 @@ void zvp_pose_default_config(zvp_pose_config_t *cfg)
     cfg->portrait = 0u;
     cfg->outline = 1u;
     cfg->sel_idx = 0u;
+    cfg->rot_mode = (uint8_t)ZVP_POSE_ROT_AUTO;
+    cfg->rocker_switch = 1u;
+    cfg->param_fade = 1u;
 }
 
 void zvp_pose_sanitize_config(zvp_pose_config_t *cfg)
@@ -289,6 +292,53 @@ void zvp_pose_sanitize_config(zvp_pose_config_t *cfg)
     cfg->portrait &= 0x03u; /* 0=默认(0°), 1=90°, 2=180°, 3=270° */
     cfg->outline = cfg->outline ? 1u : 0u;
     if (cfg->sel_idx >= ZVP_POSE_MAX_ITEMS) cfg->sel_idx = 0u;
+    if (cfg->rot_mode >= ZVP_POSE_ROT_COUNT) cfg->rot_mode = (uint8_t)ZVP_POSE_ROT_AUTO;
+    if (cfg->rot_mode != (uint8_t)ZVP_POSE_ROT_AUTO) {
+        cfg->portrait = (uint8_t)((cfg->rot_mode - 1u) & 0x03u);
+    }
+    cfg->rocker_switch = cfg->rocker_switch ? 1u : 0u;
+    cfg->param_fade = cfg->param_fade ? 1u : 0u;
+}
+
+uint8_t zvp_pose_effective_rotation(uint8_t rot_mode, uint8_t gravity_exif,
+                                    uint8_t item_flags, uint8_t manual_portrait)
+{
+    if (rot_mode >= (uint8_t)ZVP_POSE_ROT_0 && rot_mode < (uint8_t)ZVP_POSE_ROT_COUNT) {
+        return (uint8_t)((rot_mode - 1u) & 0x03u);
+    }
+    if (rot_mode != (uint8_t)ZVP_POSE_ROT_AUTO) {
+        return (uint8_t)(manual_portrait & 0x03u);
+    }
+    bool is_pre_portrait = (item_flags & ZVP_POSE_FLAG_PORTRAIT_SRC) != 0u;
+    uint8_t exif = (gravity_exif == 6u || gravity_exif == 8u) ? gravity_exif : 1u;
+    if (is_pre_portrait) {
+        /* 预旋竖版包(CW 90°, 头朝右缘 x=639)：
+         * EXIF 1(正横) -> rot=1(CCW 90°横屏正立)
+         * EXIF 6(手柄朝下,天在左缘) -> rot=2(180°头朝左缘满幅正立)
+         * EXIF 8(手柄朝上,天在右缘) -> rot=0(0°头朝右缘满幅正立) */
+        if (exif == 6u) return 2u;
+        if (exif == 8u) return 0u;
+        return 1u;
+    }
+    /* 横版原图(头朝上缘 y=0)：
+     * EXIF 1(正横) -> rot=0(0°)
+     * EXIF 6(手柄朝下,天在左缘) -> rot=3(270°头朝左缘)
+     * EXIF 8(手柄朝上,天在右缘) -> rot=1(90°头朝右缘) */
+    if (exif == 6u) return 3u;
+    if (exif == 8u) return 1u;
+    return 0u;
+}
+
+uint8_t zvp_pose_faded_image_opa(zvp_pose_alpha_t alpha)
+{
+    /* 补偿 Sony RGBA4444 4-bit Alpha 量化，使各透明档在淡出态均落在 ~13-15%(0x22) 可见鬼影 */
+    switch (alpha) {
+        case ZVP_POSE_ALPHA_25: return 136u;
+        case ZVP_POSE_ALPHA_40: return 102u;
+        case ZVP_POSE_ALPHA_85: return 51u;
+        case ZVP_POSE_ALPHA_60:
+        default:                return 68u;
+    }
 }
 
 uint8_t zvp_pose_alpha_byte(zvp_pose_alpha_t alpha)
@@ -1474,7 +1524,12 @@ static int pose_refresh_render(zvp_pose_ctx_t *ctx, bool force_decode)
     uint8_t item_flags = (ctx->cfg.sel_idx < ctx->item_count)
                              ? ctx->items[ctx->cfg.sel_idx].flags
                              : 0u;
-    zvp_pose_render_argb_ex(ctx->mask_buf, &ctx->cfg, item_flags, ctx->argb_buf);
+    zvp_pose_config_t rcfg = ctx->cfg;
+    rcfg.portrait = zvp_pose_effective_rotation(ctx->cfg.rot_mode,
+                                                ctx->gravity_exif,
+                                                item_flags,
+                                                ctx->cfg.portrait);
+    zvp_pose_render_argb_ex(ctx->mask_buf, &rcfg, item_flags, ctx->argb_buf);
     ctx->render_generation++;
     return 0;
 }
@@ -1523,6 +1578,14 @@ int zvp_pose_init(zvp_pose_ctx_t *ctx, const zvp_pose_platform_ops_t *ops)
     ctx->loaded_source_idx = -1;
     ctx->loaded_item_idx = -1;
     ctx->bundle_cache_source_idx = -1;
+    ctx->gravity_exif = 1u;
+    ctx->gravity_cand_exif = 0u;
+    ctx->gravity_cand_since_ms = 0u;
+    ctx->last_ori_poll_ms = 0u;
+    ctx->param_faded = false;
+    ctx->param_fade_until_ms = 0u;
+    ctx->toast_visible = false;
+    ctx->toast_until_ms = 0u;
     ctx->initialized = true;
     pose_set_status(ctx, "ready (sd)");
     return 0;
@@ -1563,6 +1626,14 @@ int zvp_pose_reset_factory(zvp_pose_ctx_t *ctx)
     ctx->mem_bundle_len = 0u;
     pose_release_bundle_cache(ctx);
     ctx->sd_scanned = false;
+    ctx->gravity_exif = 1u;
+    ctx->gravity_cand_exif = 0u;
+    ctx->gravity_cand_since_ms = 0u;
+    ctx->last_ori_poll_ms = 0u;
+    ctx->param_faded = false;
+    ctx->param_fade_until_ms = 0u;
+    ctx->toast_visible = false;
+    ctx->toast_until_ms = 0u;
     ctx->last_err = ZVP_POSE_ERR_NONE;
     pose_set_status(ctx, "reset");
     return 0;
@@ -1591,6 +1662,11 @@ int zvp_pose_set_enabled(zvp_pose_ctx_t *ctx, bool enable)
     if (!enable) {
         if (ctx->enabled || ctx->argb_buf || ctx->mask_buf) {
             ctx->enabled = false;
+            ctx->param_faded = false;
+            ctx->param_fade_until_ms = 0u;
+            ctx->toast_visible = false;
+            ctx->toast_until_ms = 0u;
+            ctx->gravity_cand_exif = 0u;
             pose_release_buffers(ctx);
             pose_set_status(ctx, "off");
             pose_log(ctx, "[pose] disabled -> buffers freed");
@@ -1639,6 +1715,17 @@ int zvp_pose_set_enabled(zvp_pose_ctx_t *ctx, bool enable)
     }
 
     ctx->enabled = true;
+    ctx->param_faded = false;
+    ctx->param_fade_until_ms = 0u;
+    ctx->gravity_cand_exif = 0u;
+    ctx->last_ori_poll_ms = 0u;
+    /* 激活瞬间若处于自动旋转模式，立刻读一次当前机身姿态，避免首帧反向闪烁 */
+    if (ctx->cfg.rot_mode == (uint8_t)ZVP_POSE_ROT_AUTO && ctx->ops.read_orientation_exif) {
+        uint8_t exif = ctx->ops.read_orientation_exif();
+        if (exif == 1u || exif == 6u || exif == 8u) {
+            ctx->gravity_exif = exif;
+        }
+    }
     int rc = pose_refresh_render(ctx, true);
     if (rc != 0) {
         ctx->enabled = false;
@@ -1872,6 +1959,31 @@ int zvp_pose_select_index(zvp_pose_ctx_t *ctx, uint16_t idx)
         return pose_refresh_render(ctx, true);
     }
     return 0;
+}
+
+int zvp_pose_cycle_item(zvp_pose_ctx_t *ctx, int delta)
+{
+    if (!ctx || !ctx->initialized || ctx->item_count == 0u) return -EINVAL;
+    if (ctx->item_count == 1u) return 0;
+    int n = (int)ctx->item_count;
+    int cur = (ctx->cfg.sel_idx < ctx->item_count) ? (int)ctx->cfg.sel_idx : 0;
+    int dir = (delta >= 0) ? 1 : -1;
+    int steps = (delta >= 0) ? delta : -delta;
+    if (steps == 0) return 0;
+    if (steps > n) steps = ((steps - 1) % n) + 1;
+    int target = cur;
+    for (int s = 0; s < steps; ++s) {
+        for (int tries = 1; tries <= n; ++tries) {
+            int cand = (target + dir * tries) % n;
+            if (cand < 0) cand += n;
+            if (pose_item_matches_cat(&ctx->items[cand], ctx->filter_cat)) {
+                target = cand;
+                break;
+            }
+        }
+    }
+    if (target == cur) return 0;
+    return zvp_pose_select_index(ctx, (uint16_t)target);
 }
 
 static uint16_t pose_pick_item_in_group(const zvp_pose_ctx_t *ctx, uint16_t gid, uint8_t prefer_angle)
@@ -2153,8 +2265,43 @@ int zvp_pose_toggle_mirror(zvp_pose_ctx_t *ctx)
 int zvp_pose_toggle_portrait(zvp_pose_ctx_t *ctx)
 {
     if (!ctx || !ctx->initialized) return -EINVAL;
-    ctx->cfg.portrait = (uint8_t)((ctx->cfg.portrait + 1u) & 0x03u);
+    return zvp_pose_cycle_rot_mode(ctx, 1);
+}
+
+int zvp_pose_cycle_rot_mode(zvp_pose_ctx_t *ctx, int delta)
+{
+    if (!ctx || !ctx->initialized) return -EINVAL;
+    int v = ((int)ctx->cfg.rot_mode + delta) % (int)ZVP_POSE_ROT_COUNT;
+    if (v < 0) v += (int)ZVP_POSE_ROT_COUNT;
+    ctx->cfg.rot_mode = (uint8_t)v;
+    if (ctx->cfg.rot_mode != (uint8_t)ZVP_POSE_ROT_AUTO) {
+        ctx->cfg.portrait = (uint8_t)((ctx->cfg.rot_mode - 1u) & 0x03u);
+    } else if (ctx->ops.read_orientation_exif) {
+        uint8_t exif = ctx->ops.read_orientation_exif();
+        if (exif == 1u || exif == 6u || exif == 8u) {
+            ctx->gravity_exif = exif;
+        }
+    }
+    ctx->gravity_cand_exif = 0u;
     return ctx->enabled ? pose_refresh_render(ctx, false) : 0;
+}
+
+int zvp_pose_toggle_rocker_switch(zvp_pose_ctx_t *ctx)
+{
+    if (!ctx || !ctx->initialized) return -EINVAL;
+    ctx->cfg.rocker_switch = ctx->cfg.rocker_switch ? 0u : 1u;
+    return 0;
+}
+
+int zvp_pose_toggle_param_fade(zvp_pose_ctx_t *ctx)
+{
+    if (!ctx || !ctx->initialized) return -EINVAL;
+    ctx->cfg.param_fade = ctx->cfg.param_fade ? 0u : 1u;
+    if (!ctx->cfg.param_fade) {
+        ctx->param_faded = false;
+        ctx->param_fade_until_ms = 0u;
+    }
+    return 0;
 }
 
 int zvp_pose_toggle_outline(zvp_pose_ctx_t *ctx)
@@ -2162,6 +2309,64 @@ int zvp_pose_toggle_outline(zvp_pose_ctx_t *ctx)
     if (!ctx || !ctx->initialized) return -EINVAL;
     ctx->cfg.outline = ctx->cfg.outline ? 0u : 1u;
     return ctx->enabled ? pose_refresh_render(ctx, false) : 0;
+}
+
+bool zvp_pose_feed_orientation(zvp_pose_ctx_t *ctx, uint8_t exif_ori, uint64_t now_ms)
+{
+    if (!ctx || !zvp_pose_is_active(ctx)) return false;
+    if (ctx->cfg.rot_mode != (uint8_t)ZVP_POSE_ROT_AUTO) return false;
+
+    /* 死区/无效值（非 1/6/8）保持最后一次有效朝向并清除候选计时，不乱转 */
+    if (exif_ori != 1u && exif_ori != 6u && exif_ori != 8u) {
+        ctx->gravity_cand_exif = 0u;
+        return false;
+    }
+    if (exif_ori == ctx->gravity_exif) {
+        ctx->gravity_cand_exif = 0u;
+        return false;
+    }
+    if (ctx->gravity_cand_exif != exif_ori) {
+        ctx->gravity_cand_exif = exif_ori;
+        ctx->gravity_cand_since_ms = now_ms;
+        return false;
+    }
+    if (now_ms >= ctx->gravity_cand_since_ms &&
+        (now_ms - ctx->gravity_cand_since_ms) >= ZVP_POSE_GRAVITY_DEBOUNCE_MS) {
+        uint8_t prev = ctx->gravity_exif;
+        ctx->gravity_exif = exif_ori;
+        ctx->gravity_cand_exif = 0u;
+        (void)pose_refresh_render(ctx, false);
+        char msg[80];
+        snprintf(msg, sizeof(msg), "[pose] gravity rotate exif=%u->%u",
+                 (unsigned)prev, (unsigned)exif_ori);
+        pose_log(ctx, msg);
+        return true;
+    }
+    return false;
+}
+
+bool zvp_pose_notify_param_adjust(zvp_pose_ctx_t *ctx, uint64_t now_ms)
+{
+    if (!ctx || !zvp_pose_is_active(ctx) || !ctx->cfg.param_fade) return false;
+    bool was = ctx->param_faded;
+    ctx->param_faded = true;
+    ctx->param_fade_until_ms = now_ms + ZVP_POSE_PARAM_FADE_MS;
+    return !was;
+}
+
+bool zvp_pose_clear_param_fade(zvp_pose_ctx_t *ctx)
+{
+    if (!ctx || !ctx->param_faded) return false;
+    ctx->param_faded = false;
+    ctx->param_fade_until_ms = 0u;
+    return true;
+}
+
+void zvp_pose_show_toast(zvp_pose_ctx_t *ctx, uint64_t now_ms)
+{
+    if (!ctx || !zvp_pose_is_active(ctx)) return;
+    ctx->toast_visible = true;
+    ctx->toast_until_ms = now_ms + ZVP_POSE_TOAST_MS;
 }
 
 bool zvp_pose_poll_movie_recording(zvp_pose_ctx_t *ctx, uint64_t now_ms)
@@ -2179,4 +2384,40 @@ bool zvp_pose_poll_movie_recording(zvp_pose_ctx_t *ctx, uint64_t now_ms)
         return true;
     }
     return false;
+}
+
+bool zvp_pose_tick(zvp_pose_ctx_t *ctx, uint64_t now_ms)
+{
+    if (!ctx || !zvp_pose_is_active(ctx)) return false;
+    bool dirty = false;
+
+    if (zvp_pose_poll_movie_recording(ctx, now_ms)) {
+        dirty = true;
+    }
+
+    if (ctx->cfg.rot_mode == (uint8_t)ZVP_POSE_ROT_AUTO &&
+        ctx->ops.read_orientation_exif &&
+        (ctx->last_ori_poll_ms == 0u ||
+         (now_ms >= ctx->last_ori_poll_ms &&
+          (now_ms - ctx->last_ori_poll_ms) >= ZVP_POSE_GRAVITY_POLL_MS))) {
+        ctx->last_ori_poll_ms = now_ms;
+        uint8_t exif = ctx->ops.read_orientation_exif();
+        if (zvp_pose_feed_orientation(ctx, exif, now_ms)) {
+            dirty = true;
+        }
+    }
+
+    if (ctx->param_faded && now_ms >= ctx->param_fade_until_ms) {
+        ctx->param_faded = false;
+        ctx->param_fade_until_ms = 0u;
+        dirty = true;
+    }
+
+    if (ctx->toast_visible && now_ms >= ctx->toast_until_ms) {
+        ctx->toast_visible = false;
+        ctx->toast_until_ms = 0u;
+        dirty = true;
+    }
+
+    return dirty;
 }

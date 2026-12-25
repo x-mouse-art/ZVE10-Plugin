@@ -310,13 +310,41 @@ static size_t encode_i16_to_f0(const int16_t *samples,
     return blocks * ZVP_SOUND_F0_BLOCK_BYTES;
 }
 
-int zvp_wav_to_f0(const uint8_t *wav,
-                  size_t wav_len,
-                  uint8_t *out_f0,
-                  size_t out_cap,
-                  size_t *out_len)
+size_t zvp_sound_safe_f0_limit_for_block(uint32_t block_bytes)
+{
+    size_t eff = (block_bytes >= 1024u) ? (size_t)block_bytes : (size_t)ZVP_SOUND_APP_BLOCK_DEFAULT_BYTES;
+    /* Sony AvbbcFileReader::Read 存在 read <= max_size 死循环缺陷，F0 字节数必须严格小于 block_size */
+    size_t safe = ((eff - 1u) / ZVP_SOUND_F0_BLOCK_BYTES) * ZVP_SOUND_F0_BLOCK_BYTES;
+    if (safe < ZVP_SOUND_F0_BLOCK_BYTES) {
+        safe = ZVP_SOUND_F0_BLOCK_BYTES;
+    }
+    size_t max_5s = (((size_t)ZVP_SOUND_TARGET_RATE * ZVP_SOUND_MAX_SECONDS +
+                      ZVP_SOUND_F0_SAMPLES_PER_BLOCK - 1u) /
+                     ZVP_SOUND_F0_SAMPLES_PER_BLOCK) * ZVP_SOUND_F0_BLOCK_BYTES;
+    return (safe < max_5s) ? safe : max_5s;
+}
+
+size_t zvp_sound_max_f0_bytes(void)
+{
+#if !defined(ZVP_HOST_TEST) && !defined(_WIN32)
+    return zvp_sound_safe_f0_limit_for_block(zvp_sound_hook_get_app_block_bytes());
+#else
+    return zvp_sound_safe_f0_limit_for_block(0u);
+#endif
+}
+
+static int wav_to_f0_impl(const uint8_t *wav,
+                          size_t wav_len,
+                          uint8_t *out_f0,
+                          size_t out_cap,
+                          bool clamp_to_cap,
+                          size_t *out_len,
+                          bool *out_trimmed)
 {
     zvp_wav_format_t fmt;
+    if (out_trimmed) {
+        *out_trimmed = false;
+    }
     if (!out_f0 || !out_len || zvp_wav_parse(wav, wav_len, &fmt) != 0) {
         return -1;
     }
@@ -333,8 +361,17 @@ int zvp_wav_to_f0(const uint8_t *wav,
     size_t out_frames = (size_t)out_frames64;
     size_t need_bytes = ((out_frames + ZVP_SOUND_F0_SAMPLES_PER_BLOCK - 1u) /
                          ZVP_SOUND_F0_SAMPLES_PER_BLOCK) * ZVP_SOUND_F0_BLOCK_BYTES;
+    bool trimmed = false;
     if (need_bytes > out_cap) {
-        return -2;
+        if (!clamp_to_cap) {
+            return -2;
+        }
+        size_t max_blocks = out_cap / ZVP_SOUND_F0_BLOCK_BYTES;
+        if (max_blocks == 0u) {
+            return -2;
+        }
+        out_frames = max_blocks * ZVP_SOUND_F0_SAMPLES_PER_BLOCK;
+        trimmed = true;
     }
 
     int16_t *mono24 = (int16_t *)malloc(out_frames * sizeof(int16_t));
@@ -395,13 +432,35 @@ int zvp_wav_to_f0(const uint8_t *wav,
         }
     }
 
+    if (trimmed && out_frames > 0u) {
+        /* 截断尾部做 15ms 线性淡出，避免硬切产生爆音 */
+        size_t fade = (out_frames > 360u) ? 360u : out_frames;
+        size_t base = out_frames - fade;
+        for (size_t i = 0u; i < fade; i++) {
+            int32_t s = (int32_t)mono24[base + i];
+            mono24[base + i] = (int16_t)((s * (int32_t)(fade - 1u - i)) / (int32_t)fade);
+        }
+    }
+
     size_t f0_bytes = encode_i16_to_f0(mono24, out_frames, out_f0, out_cap);
     free(mono24);
     if (f0_bytes == 0u) {
         return -2;
     }
     *out_len = f0_bytes;
+    if (out_trimmed) {
+        *out_trimmed = trimmed;
+    }
     return 0;
+}
+
+int zvp_wav_to_f0(const uint8_t *wav,
+                  size_t wav_len,
+                  uint8_t *out_f0,
+                  size_t out_cap,
+                  size_t *out_len)
+{
+    return wav_to_f0_impl(wav, wav_len, out_f0, out_cap, false, out_len, NULL);
 }
 
 /* ============================================================================
@@ -1182,6 +1241,7 @@ static void scan_fsys_dir(zvp_sound_mgr_t *mgr, const char *dir_path)
     }
 
     uint32_t added = 0u;
+    int lfn_state = 0; /* 0=未探测, 1=支持LFN(exFAT), 2=需SFN(FAT32) */
     do {
         const char *fname = NULL;
         memcpy(&fname, find_info + 0u, sizeof(fname));
@@ -1190,12 +1250,42 @@ static void scan_fsys_dir(zvp_sound_mgr_t *mgr, const char *dir_path)
             char full[ZVP_SOUND_PATH_LEN];
             int fn = snprintf(full, sizeof(full), "%s/%s", dir_path, fname);
             if (fn > 0 && (size_t)fn < sizeof(full)) {
+                const char *open_path = full;
+                char alt_full[ZVP_SOUND_PATH_LEN];
+                alt_full[0] = '\0';
+                if (!zvp_fsys_is_valid_83_segment(fname)) {
+                    char sfn[16];
+                    if (zvp_fsys_extract_find_info_sfn(find_info, sfn, sizeof(sfn)) &&
+                        strcmp(sfn, fname) != 0) {
+                        int an = snprintf(alt_full, sizeof(alt_full), "%s/%s", dir_path, sfn);
+                        if (an <= 0 || (size_t)an >= sizeof(alt_full)) {
+                            alt_full[0] = '\0';
+                        }
+                    }
+                    if (alt_full[0] != '\0') {
+                        if (lfn_state == 0 && g_fsys_open && g_fsys_close) {
+                            int fh = -1;
+                            int orc = g_fsys_open(full, &fh, 0);
+                            if (orc == ZVP_FSYS_ERR_INVALID_PATH) {
+                                lfn_state = 2;
+                            } else {
+                                if (orc == 0 && fh >= 0) {
+                                    (void)g_fsys_close(fh);
+                                }
+                                lfn_state = 1;
+                            }
+                        }
+                        if (lfn_state == 2) {
+                            open_path = alt_full;
+                        }
+                    }
+                }
                 uint32_t prev_cnt = mgr->count;
-                add_item(mgr, fname, full, false, 0u);
+                add_item(mgr, fname, open_path, false, 0u);
                 if (mgr->count > prev_cnt) {
                     added++;
                     sound_logf("sound Fsys 发现 WAV: %s (attr=0x%02x pat=%s)",
-                               full, (unsigned)attr, matched_pattern);
+                               open_path, (unsigned)attr, matched_pattern);
                 }
             }
         }
@@ -1422,16 +1512,16 @@ void zvp_sound_scan(zvp_sound_mgr_t *mgr)
     }
 
     uint32_t sd_count = mgr->count;
-    add_item(mgr, ZVP_TR("内置: 苏哈", "Built-in: Suha", "Có sẵn: Suha", "内蔵: Suha", "ในตัว: Suha"), "", true, 0u);
-    add_item(mgr, ZVP_TR("内置: 传奇连拍王", "Built-in: BurstKing", "Có sẵn: BurstKing", "内蔵: BurstKing", "ในตัว: BurstKing"), "", true, 1u);
+    add_item(mgr, ZVP_TR("内置: 苏哈", "Built-in: Suha", "Có sẵn: Suha", "内蔵: Suha", "ในตัว: Suha", "Bawaan: Suha", "內建: 蘇哈"), "", true, 0u);
+    add_item(mgr, ZVP_TR("内置: 传奇连拍王", "Built-in: BurstKing", "Có sẵn: BurstKing", "内蔵: BurstKing", "ในตัว: BurstKing", "Bawaan: BurstKing", "內建: 傳奇連拍王"), "", true, 1u);
 
     if (sd_count > 0u) {
         snprintf(mgr->last_source_label, sizeof(mgr->last_source_label),
-                 ZVP_TR("SD卡 %u 个 + 内置 %u 个", "SD %u + Built-in %u", "SD %u + có sẵn %u", "SD %u 件 + 内蔵 %u 件", "SD %u + ในตัว %u"),
+                 ZVP_TR("SD卡 %u 个 + 内置 %u 个", "SD %u + Built-in %u", "SD %u + có sẵn %u", "SD %u 件 + 内蔵 %u 件", "SD %u + ในตัว %u", "SD %u + Bawaan %u", "SD卡 %u 個 + 內建 %u 個"),
                  (unsigned)sd_count, (unsigned)(mgr->count - sd_count));
     } else {
         snprintf(mgr->last_source_label, sizeof(mgr->last_source_label),
-                 "%s", ZVP_TR("仅内置预设 (未发现SD WAV)", "Built-in only (No SD WAV)", "Chỉ có âm cài sẵn (thẻ thiếu WAV)", "内蔵のみ (SDにWAVなし)", "เฉพาะในตัว (ไม่พบ WAV บน SD)"));
+                 "%s", ZVP_TR("仅内置预设 (未发现SD WAV)", "Built-in only (No SD WAV)", "Chỉ có âm cài sẵn (thẻ thiếu WAV)", "内蔵のみ (SDにWAVなし)", "เฉพาะในตัว (ไม่พบ WAV บน SD)", "Bawaan saja (No SD WAV)", "僅內建預設 (未發現SD WAV)"));
 #if !defined(_WIN32) && !defined(ZVP_HOST_TEST)
         if (!mgr->override_dir[0] &&
             __atomic_fetch_add(&g_fsys_probe_count, 1u, __ATOMIC_RELAXED) < 3u) {
@@ -1492,8 +1582,7 @@ bool zvp_sound_prepare_current(zvp_sound_mgr_t *mgr)
         }
     }
 
-    size_t max_f0 = ((size_t)ZVP_SOUND_TARGET_RATE * ZVP_SOUND_MAX_SECONDS /
-                     ZVP_SOUND_F0_SAMPLES_PER_BLOCK + 2u) * ZVP_SOUND_F0_BLOCK_BYTES;
+    size_t max_f0 = zvp_sound_max_f0_bytes();
     uint8_t *f0_buf = (uint8_t *)malloc(max_f0);
     if (!f0_buf) {
         mgr->last_error = -3;
@@ -1501,6 +1590,7 @@ bool zvp_sound_prepare_current(zvp_sound_mgr_t *mgr)
     }
 
     size_t f0_len = 0u;
+    bool trimmed = false;
     int conv_rc = 0;
     if (it->is_builtin) {
         f0_len = zvp_sound_build_builtin_f0(it->builtin_id, f0_buf, max_f0);
@@ -1513,13 +1603,25 @@ bool zvp_sound_prepare_current(zvp_sound_mgr_t *mgr)
         if (!wav_buf) {
             conv_rc = -5;
         } else {
-            conv_rc = zvp_wav_to_f0(wav_buf, wav_len, f0_buf, max_f0, &f0_len);
+            conv_rc = wav_to_f0_impl(wav_buf, wav_len, f0_buf, max_f0, true, &f0_len, &trimmed);
             free(wav_buf);
         }
     }
 
     bool ok = false;
     if (conv_rc == 0 && f0_len > 0u) {
+        /* 双重兜底：确保写出的 F0 字节数严格不超过 DMM 安全上限 */
+        if (f0_len > max_f0) {
+            f0_len = (max_f0 / ZVP_SOUND_F0_BLOCK_BYTES) * ZVP_SOUND_F0_BLOCK_BYTES;
+            trimmed = true;
+        }
+        if (trimmed) {
+            double approx_s = (double)(f0_len / ZVP_SOUND_F0_BLOCK_BYTES) *
+                              (double)ZVP_SOUND_F0_SAMPLES_PER_BLOCK / (double)ZVP_SOUND_TARGET_RATE;
+            sound_logf("sound 音频超出 DMM 单块上限，已平滑截断至 %u B (约 %.2fs)",
+                       (unsigned)f0_len, approx_s);
+            (void)approx_s;
+        }
         const char *out_path = mgr->active_bin_path[0] ? mgr->active_bin_path : ZVP_SOUND_ACTIVE_BIN_PATH;
         if (write_bin_file(out_path, f0_buf, f0_len)) {
             mgr->last_f0_bytes = (uint32_t)f0_len;

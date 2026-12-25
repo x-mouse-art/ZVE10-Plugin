@@ -291,6 +291,27 @@ void zvp_video_meta_shutdown(zvp_video_meta_ctx_t *ctx)
     /* 不重置 enabled：开关状态已独立持久化 */
 }
 
+static int write_sidecar_in_dir(const char *dir, const char *stem,
+                                const char *json, size_t len,
+                                char *out_name, size_t name_cap)
+{
+    char name[96];
+    char full[160];
+    snprintf(name, sizeof(name), "%s.JSON", stem);
+    snprintf(full, sizeof(full), "%s/%s", dir, name);
+    int rc = zvp_hal_write_sd_file(dir, full, json, len);
+    if (rc == ZVP_FSYS_ERR_INVALID_PATH) {
+        /* FAT32 拒绝 4 字符扩展名 .JSON (0x80000041)：回退 8.3 短名 %.8s.JSN */
+        snprintf(name, sizeof(name), "%.8s.JSN", stem);
+        snprintf(full, sizeof(full), "%s/%s", dir, name);
+        rc = zvp_hal_write_sd_file(dir, full, json, len);
+    }
+    if (rc == 0 && out_name && name_cap > 0u) {
+        snprintf(out_name, name_cap, "%s", name);
+    }
+    return rc;
+}
+
 static bool write_sidecar_now(zvp_video_meta_ctx_t *ctx, uint64_t now_ms,
                               const char *src_tag, char *out_toast, size_t toast_cap)
 {
@@ -310,16 +331,12 @@ static bool write_sidecar_now(zvp_video_meta_ctx_t *ctx, uint64_t now_ms,
     int rc = -1;
     const char *used_dir = NULL;
     if (ctx->clip_dir[0] != '\0') {
-        char full[160];
-        snprintf(full, sizeof(full), "%s/%s", ctx->clip_dir, name);
-        rc = zvp_hal_write_sd_file(ctx->clip_dir, full, json, len);
+        rc = write_sidecar_in_dir(ctx->clip_dir, ctx->clip_stem, json, len, name, sizeof(name));
         if (rc == 0) used_dir = ctx->clip_dir;
     }
     if (rc != 0) {
         for (int d = 0; d < 2; ++d) {
-            char full[160];
-            snprintf(full, sizeof(full), "%s/%s", k_dirs[d], name);
-            rc = zvp_hal_write_sd_file(k_dirs[d], full, json, len);
+            rc = write_sidecar_in_dir(k_dirs[d], ctx->clip_stem, json, len, name, sizeof(name));
             if (rc == 0) {
                 used_dir = k_dirs[d];
                 break;

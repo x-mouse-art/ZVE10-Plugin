@@ -7,10 +7,13 @@ build-arm-en/
 build-arm-vi/
 build-arm-ja/
 build-arm-th/
+build-arm-id/
+build-arm-tw/
 build-release/
 build-tmp-*/
 build-looks/
 captures/
+dist/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake

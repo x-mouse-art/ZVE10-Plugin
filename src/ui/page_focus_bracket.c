@@ -159,7 +159,7 @@ void zvp_ui_fb_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     s_fb.on_exit = on_exit;
 
     (void)zvp_ui_make_m1_subhead(parent,
-                                 ZVP_TR("对焦包围参数", "Focus Bracket Config", "Cấu hình Focus", "フォーカスブラケット設定", "ตั้งค่าคร่อมโฟกัส"),
+                                 ZVP_TR("对焦包围参数", "Focus Bracket Config", "Cấu hình Focus", "フォーカスブラケット設定", "ตั้งค่าคร่อมโฟกัส", "Bracket Fokus", "對焦包圍引數"),
                                  on_fb_back_clicked, NULL,
                                  &s_fb.btn_back, &s_fb.lbl_head_info);
 
@@ -191,13 +191,13 @@ void zvp_ui_fb_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
 
     static const char *const k_titles[ZVP_FB_SUB_ROW_COUNT] = {
-        ZVP_TR("增量步长", "Focus Step", "Bước nét", "ステップ幅", "ระยะก้าว"),
-        ZVP_TR("拍摄张数", "Shot Count", "Số ảnh", "撮影枚数", "จำนวนภาพ"),
-        ZVP_TR("包围顺序", "Sequence Order", "Thứ tự", "移動順序", "ลำดับ"),
-        ZVP_TR("拍摄前稳定延时", "Settle Delay", "Độ trễ", "撮影前待機", "หน่วงเวลานิ่ง"),
-        ZVP_TR("自动切换 MF", "Auto Switch MF", "Tự chuyển MF", "自動でMF切替", "สลับ MF อัตโนมัติ"),
-        ZVP_TR("触发快门方式", "Shutter Mode", "Kiểu màn trập", "シャッター方式", "โหมดชัตเตอร์"),
-        ZVP_TR("单步测试 (-近/+远)", "Step Test (-N/+F)", "Thử 1 bước (-/+)", "1歩テスト (-近/+遠)", "ทดสอบ 1 ก้าว (-/+)"),
+        ZVP_TR("增量步长", "Focus Step", "Bước nét", "ステップ幅", "ระยะก้าว", "Langkah Fokus", "增量步長"),
+        ZVP_TR("拍摄张数", "Shot Count", "Số ảnh", "撮影枚数", "จำนวนภาพ", "Jumlah Foto", "拍攝張數"),
+        ZVP_TR("包围顺序", "Sequence Order", "Thứ tự", "移動順序", "ลำดับ", "Urutan", "包圍順序"),
+        ZVP_TR("拍摄前稳定延时", "Settle Delay", "Độ trễ", "撮影前待機", "หน่วงเวลานิ่ง", "Jeda Stabil", "拍攝前穩定延時"),
+        ZVP_TR("自动切换 MF", "Auto Switch MF", "Tự chuyển MF", "自動でMF切替", "สลับ MF อัตโนมัติ", "Auto Ganti MF", "自動切換 MF"),
+        ZVP_TR("触发快门方式", "Shutter Mode", "Kiểu màn trập", "シャッター方式", "โหมดชัตเตอร์", "Mode Rana", "觸發快門方式"),
+        ZVP_TR("单步测试 (-近/+远)", "Step Test (-N/+F)", "Thử 1 bước (-/+)", "1歩テスト (-近/+遠)", "ทดสอบ 1 ก้าว (-/+)", "Tes (-Dkt/+Jauh)", "單步測試 (-近/+遠)"),
     };
 
     for (uint32_t i = 0u; i < ZVP_FB_SUB_ROW_COUNT; ++i) {
@@ -223,7 +223,7 @@ void zvp_ui_fb_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
     if (s_fb.lbl_head_info) {
         char hb[64];
-        snprintf(hb, sizeof(hb), ZVP_TR("步长%u · %u张", "Step %u · %u shots", "B%u · %u tấm", "幅%u · %u枚", "ก้าว %u · %u ภาพ"),
+        snprintf(hb, sizeof(hb), ZVP_TR("步长%u · %u张", "Step %u · %u shots", "B%u · %u tấm", "幅%u · %u枚", "ก้าว %u · %u ภาพ", "Lgk %u · %u foto", "步長%u · %u張"),
                  (unsigned)fb->cfg.step_size, (unsigned)fb->cfg.shot_count);
         zvp_ui_set_label_if_changed(s_fb.lbl_head_info, hb);
     }
@@ -238,7 +238,7 @@ void zvp_ui_fb_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                             "Lens OK (%s %u.%umm) · %s",
                             "Ống OK (%s %u.%umm) · %s",
                             "レンズ接続 (%s %u.%umm) · %s",
-                            "เลนส์พร้อม (%s %u.%umm) · %s"),
+                            "เลนส์พร้อม (%s %u.%umm) · %s", "Lensa OK (%s %u.%umm) · %s", "鏡頭已連線 (%s %u.%umm) · %s"),
                      fmode,
                      (unsigned)(fb->lens.focal_x10 / 10u),
                      (unsigned)(fb->lens.focal_x10 % 10u),
@@ -249,7 +249,7 @@ void zvp_ui_fb_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                             "No electronic lens detected",
                             "Không thấy ống kính điện tử",
                             "電子接点レンズ未検出 (電子MFが必要)",
-                            "ไม่พบเลนส์ไฟฟ้า"));
+                            "ไม่พบเลนส์ไฟฟ้า", "Lensa elektronik tidak terdeteksi", "未檢測到電子觸點鏡頭 (步進需要電子對焦馬達)"));
         }
         zvp_ui_set_label_if_changed(s_fb.lbl_lens_status, lb);
         lv_obj_set_style_text_color(s_fb.lbl_lens_status,
@@ -261,14 +261,14 @@ void zvp_ui_fb_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     zvp_ui_set_label_if_changed(s_fb.rows[0].lbl_val, vbuf);
     lv_obj_set_style_text_color(s_fb.rows[0].lbl_val, ZVP_COLOR_FOCUS_AMBER, 0);
 
-    snprintf(vbuf, sizeof(vbuf), ZVP_TR("%u 张", "%u shots", "%u tấm", "%u 枚", "%u ภาพ"), (unsigned)fb->cfg.shot_count);
+    snprintf(vbuf, sizeof(vbuf), ZVP_TR("%u 张", "%u shots", "%u tấm", "%u 枚", "%u ภาพ", "%u foto", "%u 張"), (unsigned)fb->cfg.shot_count);
     zvp_ui_set_label_if_changed(s_fb.rows[1].lbl_val, vbuf);
     lv_obj_set_style_text_color(s_fb.rows[1].lbl_val, ZVP_COLOR_FOCUS_AMBER, 0);
 
     zvp_ui_set_label_if_changed(s_fb.rows[2].lbl_val,
                                 (fb->cfg.order == ZVP_FB_ORDER_0_MINUS_PLUS)
-                                    ? ZVP_TR("0 -> - -> + (前后)", "0 -> - -> + (Bi)", "0 -> - -> +", "0 -> - -> + (前後)", "0 -> - -> + (สองทาง)")
-                                    : ZVP_TR("0 -> + (向远端)", "0 -> + (Far)", "0 -> +", "0 -> + (遠端へ)", "0 -> + (ไปไกล)"));
+                                    ? ZVP_TR("0 -> - -> + (前后)", "0 -> - -> + (Bi)", "0 -> - -> +", "0 -> - -> + (前後)", "0 -> - -> + (สองทาง)", "0 -> - -> + (Bi)", "0 -> - -> + (前後)")
+                                    : ZVP_TR("0 -> + (向远端)", "0 -> + (Far)", "0 -> +", "0 -> + (遠端へ)", "0 -> + (ไปไกล)", "0 -> + (Jauh)", "0 -> + (向遠端)"));
     lv_obj_set_style_text_color(s_fb.rows[2].lbl_val, ZVP_COLOR_WHITE, 0);
 
     snprintf(vbuf, sizeof(vbuf), "%ums", (unsigned)fb->cfg.settle_ms);
@@ -277,18 +277,18 @@ void zvp_ui_fb_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
     zvp_ui_set_label_if_changed(s_fb.rows[4].lbl_val,
                                 fb->cfg.auto_switch_mf
-                                    ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด")
-                                    : ZVP_TR("保持当前", "Keep", "Giữ nguyên", "現状維持", "คงเดิม"));
+                                    ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด", "ON", "已開啟")
+                                    : ZVP_TR("保持当前", "Keep", "Giữ nguyên", "現状維持", "คงเดิม", "Biarkan", "保持當前"));
     lv_obj_set_style_text_color(s_fb.rows[4].lbl_val,
                                 fb->cfg.auto_switch_mf ? ZVP_COLOR_EDIT_GREEN : ZVP_COLOR_TEXT_SUB, 0);
 
     zvp_ui_set_label_if_changed(s_fb.rows[5].lbl_val,
                                 (fb->cfg.shutter_mode == ZVP_FB_SHUTTER_MODEL_EXEC)
-                                    ? ZVP_TR("ModelExec (直调)", "ModelExec", "ModelExec", "ModelExec (直接)", "ModelExec")
-                                    : ZVP_TR("按键模拟 (S1/S2)", "Key Sim (S1/S2)", "Giả lập phím", "キー模擬 (S1/S2)", "จำลองปุ่ม (S1/S2)"));
+                                    ? ZVP_TR("ModelExec (直调)", "ModelExec", "ModelExec", "ModelExec (直接)", "ModelExec", "ModelExec", "ModelExec (直調)")
+                                    : ZVP_TR("按键模拟 (S1/S2)", "Key Sim (S1/S2)", "Giả lập phím", "キー模擬 (S1/S2)", "จำลองปุ่ม (S1/S2)", "Sim Tombol (S1/S2)", "按鍵模擬 (S1/S2)"));
     lv_obj_set_style_text_color(s_fb.rows[5].lbl_val, ZVP_COLOR_WHITE, 0);
 
-    zvp_ui_set_label_if_changed(s_fb.rows[6].lbl_val, ZVP_TR("近 (-) / 远 (+)", "Near (-) / Far (+)", "Gần (-) / Xa (+)", "近 (-) / 遠 (+)", "ใกล้ (-) / ไกล (+)"));
+    zvp_ui_set_label_if_changed(s_fb.rows[6].lbl_val, ZVP_TR("近 (-) / 远 (+)", "Near (-) / Far (+)", "Gần (-) / Xa (+)", "近 (-) / 遠 (+)", "ใกล้ (-) / ไกล (+)", "Dekat (-) / Jauh (+)", "近 (-) / 遠 (+)"));
     lv_obj_set_style_text_color(s_fb.rows[6].lbl_val, ZVP_COLOR_TEXT_SUB, 0);
 }
 
@@ -414,7 +414,7 @@ void zvp_ui_fb_hud_build(zvp_ui_t *ui, lv_obj_t *scr)
     lv_obj_set_size(s_fb_hud.btn_stop, 92, 40);
     zvp_ui_style_frameless_item(s_fb_hud.btn_stop);
     lv_obj_add_event_cb(s_fb_hud.btn_stop, on_fb_hud_stop_clicked, LV_EVENT_CLICKED, NULL);
-    s_fb_hud.lbl_stop = zvp_ui_make_label(s_fb_hud.btn_stop, ZVP_TR("停止(OK)", "Stop(OK)", "Dừng", "停止(OK)", "หยุด(OK)"),
+    s_fb_hud.lbl_stop = zvp_ui_make_label(s_fb_hud.btn_stop, ZVP_TR("停止(OK)", "Stop(OK)", "Dừng", "停止(OK)", "หยุด(OK)", "Stop(OK)", "停止(OK)"),
                                           &zvp_font_zh18, ZVP_COLOR_DANGER_RED);
     lv_obj_center(s_fb_hud.lbl_stop);
 
@@ -426,7 +426,7 @@ void zvp_ui_fb_hud_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     (void)ui;
     if (!rt || !s_fb_hud.lbl_progress) return;
     char pbuf[48];
-    snprintf(pbuf, sizeof(pbuf), ZVP_TR("包围 %u / %u", "Focus %u / %u", "Net %u / %u", "連写 %u / %u", "โฟกัส %u / %u"),
+    snprintf(pbuf, sizeof(pbuf), ZVP_TR("包围 %u / %u", "Focus %u / %u", "Net %u / %u", "連写 %u / %u", "โฟกัส %u / %u", "Fokus %u / %u", "包圍 %u / %u"),
              (unsigned)rt->fb.shots_done, (unsigned)rt->fb.cfg.shot_count);
     zvp_ui_set_label_if_changed(s_fb_hud.lbl_progress, pbuf);
 }
@@ -464,7 +464,7 @@ void zvp_ui_fb_format_summary(const zvp_runtime_t *rt, char *buf, size_t cap, bo
     bool running = zvp_fb_is_running(fb);
     if (out_active) *out_active = running;
     if (running) {
-        snprintf(buf, cap, ZVP_TR("拍摄中: %u / %u 张", "Running: %u / %u", "Đang chụp: %u / %u", "撮影中: %u / %u 枚", "กำลังถ่าย: %u / %u"),
+        snprintf(buf, cap, ZVP_TR("拍摄中: %u / %u 张", "Running: %u / %u", "Đang chụp: %u / %u", "撮影中: %u / %u 枚", "กำลังถ่าย: %u / %u", "Berjalan: %u / %u", "拍攝中: %u / %u 張"),
                  (unsigned)fb->shots_done, (unsigned)fb->cfg.shot_count);
     } else {
         snprintf(buf, sizeof(char) * cap,
@@ -472,11 +472,11 @@ void zvp_ui_fb_format_summary(const zvp_runtime_t *rt, char *buf, size_t cap, bo
                         "Step %u · %u shots · %ums · %s",
                         "Bước %u · %u tấm · %ums · %s",
                         "幅 %u · %u 枚 · %ums · %s",
-                        "ก้าว %u · %u ภาพ · %ums · %s"),
+                        "ก้าว %u · %u ภาพ · %ums · %s", "Lgk %u · %u foto · %ums · %s", "步長 %u · %u 張 · %ums · %s"),
                  (unsigned)fb->cfg.step_size, (unsigned)fb->cfg.shot_count,
                  (unsigned)fb->cfg.settle_ms,
-                 fb->lens.has_electronic_lens ? ZVP_TR("镜头就绪", "Lens OK", "Ống OK", "レンズ正常", "เลนส์พร้อม")
-                                              : ZVP_TR("无电子镜头", "No E-Lens", "Không ống E", "電子レンズなし", "ไม่มีเลนส์ E"));
+                 fb->lens.has_electronic_lens ? ZVP_TR("镜头就绪", "Lens OK", "Ống OK", "レンズ正常", "เลนส์พร้อม", "Lensa OK", "鏡頭就緒")
+                                              : ZVP_TR("无电子镜头", "No E-Lens", "Không ống E", "電子レンズなし", "ไม่มีเลนส์ E", "Tanpa E-Lens", "無電子鏡頭"));
     }
 }
 

@@ -957,12 +957,67 @@ def test_capture_rearms_all_cached_liveview_coords(fw_and_blob):
     call_arm_fn(uc, fn_cap0, (p1, p2))
     assert uc.mem_read(coord_cap + 0x18, 1)[0] == 1
 
-    # 3) 拍完照回到 LiveView：coord_a 与 coord_b 均须重新获得 3 帧 LUT 补刷 (1, 1, 1, 0)
-    for expect in (1, 1, 1, 0):
-        for co in (coord_a, coord_b):
-            w32(uc, p2 + 0x64, co)
-            call_arm_fn(uc, fn_b17, (p1, p2))
-            assert uc.mem_read(co + 0x18, 1)[0] == expect
+    # 3) 拍完照回到 LiveView：拍照后短暂窗口（180 帧 @ ~30fps）维持 WF=1 以覆盖 Auto Review SRAM 冲刷，
+    #    窗口耗尽后立即收敛到 WF=0（绝不永久每帧 DMA）
+    for f in range(180):
+        co = coord_a if (f & 1) == 0 else coord_b
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert uc.mem_read(co + 0x18, 1)[0] == 1, f"拍后窗口第 {f} 帧 WF 应保持为 1"
+
+    for co in (coord_a, coord_b):
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert uc.mem_read(co + 0x18, 1)[0] == 0, f"拍后窗口耗尽后 WF 未收敛到 0"
+    assert uc.mem_read(SHM_VMA + 477, 1)[0] == 0
+    assert ro_violations == []
+
+
+def test_capture_rearm_cleared_on_b1_mode_switch(fw_and_blob):
+    """验证拍后 180 帧窗口期间若切入 B[1]（如切视频/S&Q），立即清零 pad1[0]，退出后仅标准 3 帧武装即收敛到 0。"""
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+
+    stock_mat = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
+    stock_coef = [0] * 8
+    stub_steady = write_stock_slot_stub(uc, STUB_CODE_VA, stock_mat, stock_coef, 0x63F01234)
+    install_in_vm(uc, hdr, stub_cap_fn=stub_steady, stub_live_fn=stub_steady)
+
+    p1, p2, coord_a, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    coord_cap = STUB_DATA_VA + 0x1400
+    uc.mem_write(coord_cap, b"\x00" * 0x100)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b1 = u32(uc, VTABLE_B_VA + 1 * 4)   # idx=10
+    fn_b4 = u32(uc, VTABLE_B_VA + 4 * 4)   # idx=2
+    fn_cap0 = u32(uc, VTABLE_A_VA + 0 * 4)
+
+    # 先让 coord_a 稳态，再触发拍照
+    w32(uc, p2 + 0x64, coord_a)
+    for _ in range(4):
+        call_arm_fn(uc, fn_b4, (p1, p2))
+    w32(uc, p2 + 0x64, coord_cap)
+    call_arm_fn(uc, fn_cap0, (p1, p2))
+    assert uc.mem_read(SHM_VMA + 477, 1)[0] == 180
+
+    # 切入 B[1]（模拟切视频/S&Q）：pad1[0] 立即清零
+    w32(uc, p2 + 0x64, coord_a)
+    call_arm_fn(uc, fn_b1, (p1, p2))
+    assert uc.mem_read(SHM_VMA + 477, 1)[0] == 0
+
+    # 回到 B[4]：仅获得标准 3 帧武装后立即收敛到 0
+    wfs = []
+    for _ in range(4):
+        call_arm_fn(uc, fn_b4, (p1, p2))
+        wfs.append(uc.mem_read(coord_a + 0x18, 1)[0])
+    assert wfs == [1, 1, 1, 0], f"切入 B[1] 后未收敛为标准 3 帧武装: {wfs}"
     assert ro_violations == []
 
 
@@ -1442,4 +1497,234 @@ def test_issue80_capture_to_bypass_and_non_lut_bank_flush(fw_and_blob):
         wfs.append(uc.mem_read(coord_live + 0x18, 1)[0])
     assert wfs == [0, 1, 1, 1, 0]
     assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 0
+    assert ro_violations == []
+
+
+def test_issue125_sq_steady_ptr_zero_no_dma_storm(fw_and_blob):
+    """复现并回归 Issue #125：S&Q / 录像 0x63aff918 稳态每帧写 LUT_PTR=0, WF=0（无论 EN=1 或 EN=0），
+    完成初始 3 帧武装后必须收敛到 WF=0 且 lut_reset_hits==0，杜绝每帧 1620B DMA 竞争引发边缘闪动黑线。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+    install_in_vm(uc, hdr)
+
+    stub_sq = STUB_CODE_VA
+    uc.mem_write(stub_sq, struct.pack("<I", 0xE12FFF1E))
+    sq_cfg = {"en": 1}
+
+    def on_sq_stub(mu, _address, _size, _user):
+        p2 = mu.reg_read(UC_ARM_REG_R1)
+        co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+        mu.mem_write(co + 0x0C, bytes([sq_cfg["en"], 32, 32, 1, 0]))
+        mu.mem_write(co + 0x14, struct.pack("<I", 0))
+        mu.mem_write(co + 0x18, b"\x00")
+
+    uc.hook_add(UC_HOOK_CODE, on_sq_stub, begin=stub_sq, end=stub_sq + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 8 * 4, stub_sq)  # B[17]
+
+    p1, p2, coord_a, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    coord_b = STUB_DATA_VA + 0x1200
+    uc.mem_write(coord_b, b"\x00" * 0x100)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+
+    # 1) S&Q 稳态 (EN=1, PTR=0, WF=0) A/B 双缓冲交替 20 帧：各自仅前 3 帧 WF=1，之后全为 0
+    for fidx in range(20):
+        co = coord_a if (fidx & 1) == 0 else coord_b
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        per_coord = fidx // 2
+        exp_wf = 1 if per_coord < 3 else 0
+        assert uc.mem_read(co + 0x0C, 1)[0] == 1
+        assert u32(uc, co + 0x14) == bank0 + OFF_BANK_LUT3D
+        assert uc.mem_read(co + 0x18, 1)[0] == exp_wf
+
+    # 2) 标准创意风格稳态 (EN=0, PTR=0, WF=0) 再跑 10 帧：同样保持 WF=0，不重武装
+    sq_cfg["en"] = 0
+    for fidx in range(10):
+        co = coord_a if (fidx & 1) == 0 else coord_b
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert uc.mem_read(co + 0x0C, 1)[0] == 1
+        assert u32(uc, co + 0x14) == bank0 + OFF_BANK_LUT3D
+        assert uc.mem_read(co + 0x18, 1)[0] == 0
+
+    assert u32(uc, SHM_VMA + OFF_SHM_LUT_RESET_HITS) == 0
+    assert ro_violations == []
+
+
+def test_issue125_skip_frame_does_not_echo_stale_lut_write_flag(fw_and_blob):
+    """回归：orig_fn 条件早退不改写 coord_out+0x18 时，zvp_cc_pre 必须先清零上一帧插件置位的 WF=1，
+    防止第 4 帧起自激回环引发永久每帧 3D LUT DMA 风暴。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+    install_in_vm(uc, hdr)
+
+    stub_skip = STUB_CODE_VA
+    uc.mem_write(stub_skip, struct.pack("<I", 0xE12FFF1E))
+
+    def on_skip_stub(mu, _address, _size, _user):
+        # 模拟原厂完全早退：不触碰 LUT_WRITE_FLAG，保留进入前状态
+        pass
+
+    uc.hook_add(UC_HOOK_CODE, on_skip_stub, begin=stub_skip, end=stub_skip + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 8 * 4, stub_skip)  # B[17]
+
+    p1, p2, coord_out, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+    wfs = []
+    for _ in range(10):
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        wfs.append(uc.mem_read(coord_out + 0x18, 1)[0])
+    assert wfs == [1, 1, 1, 0, 0, 0, 0, 0, 0, 0], f"早退帧发生 WF=1 自激风暴: {wfs}"
+    assert ro_violations == []
+
+
+def test_b1_b2_transition_burn_rearms_all_coords_on_commit(fw_and_blob):
+    """复现真机黑匣子：唤醒/拍后经 B[1] (idx=10) -> B[2] (idx=0) 连续 10 帧耗尽刷新额度后，
+    一旦进入 B[3] (idx=1) / B[4] (idx=2) 提交槽位，必须重武装全部已缓存 coord_out 槽位 3 帧并最终收敛到 0。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+    install_in_vm(uc, hdr)
+
+    stub_fn = STUB_CODE_VA
+    uc.mem_write(stub_fn, struct.pack("<I", 0xE12FFF1E))
+
+    def on_stub(mu, _address, _size, _user):
+        p2 = mu.reg_read(UC_ARM_REG_R1)
+        co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+        mu.mem_write(co + 0x0C, bytes([1, 32, 32, 1, 0]))
+        mu.mem_write(co + 0x14, struct.pack("<I", 0x63F01234))
+        mu.mem_write(co + 0x18, b"\x00")
+
+    uc.hook_add(UC_HOOK_CODE, on_stub, begin=stub_fn, end=stub_fn + 3)
+    for h_idx in (0, 1, 2, 10):
+        w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + h_idx * 4, stub_fn)
+
+    p1, p2, coord_a, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    coord_b = STUB_DATA_VA + 0x1200
+    uc.mem_write(coord_b, b"\x00" * 0x100)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b1 = u32(uc, VTABLE_B_VA + 1 * 4)   # idx=10
+    fn_b2 = u32(uc, VTABLE_B_VA + 2 * 4)   # idx=0
+    fn_b3 = u32(uc, VTABLE_B_VA + 3 * 4)   # idx=1
+    fn_b4 = u32(uc, VTABLE_B_VA + 4 * 4)   # idx=2
+
+    # 1) 模拟唤醒过渡：B[1] 1 帧 + B[2] 10 帧（双缓冲交替），提前耗尽各自 3 帧配额
+    w32(uc, p2 + 0x64, coord_a)
+    call_arm_fn(uc, fn_b1, (p1, p2))
+    b2_wfs_a, b2_wfs_b = [], []
+    for i in range(10):
+        co = coord_b if (i & 1) == 0 else coord_a
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b2, (p1, p2))
+        (b2_wfs_b if co == coord_b else b2_wfs_a).append(uc.mem_read(co + 0x18, 1)[0])
+    assert b2_wfs_a[-1] == 0 and b2_wfs_b[-1] == 0
+
+    # 2) 退出 B[2] 进入提交槽位 B[3]/B[4]：coord_a 与 coord_b 均须重新获得 3 帧 WF=1 并随后归零
+    w32(uc, p2 + 0x64, coord_a)
+    wfs_a = []
+    call_arm_fn(uc, fn_b3, (p1, p2))
+    wfs_a.append(uc.mem_read(coord_a + 0x18, 1)[0])
+    for _ in range(3):
+        call_arm_fn(uc, fn_b4, (p1, p2))
+        wfs_a.append(uc.mem_read(coord_a + 0x18, 1)[0])
+    assert wfs_a == [1, 1, 1, 0], f"coord_a 离开 B[2] 未重武装 3 帧: {wfs_a}"
+
+    w32(uc, p2 + 0x64, coord_b)
+    wfs_b = []
+    for _ in range(4):
+        call_arm_fn(uc, fn_b4, (p1, p2))
+        wfs_b.append(uc.mem_read(coord_b + 0x18, 1)[0])
+    assert wfs_b == [1, 1, 1, 0], f"coord_b 离开 B[2] 未重武装 3 帧: {wfs_b}"
+    assert ro_violations == []
+
+
+def test_uc_sram_bank_switch_rearms_once_then_settles(fw_and_blob):
+    """验证 4K 双管线 / 模式切换导致 uc_SRAM ([param1->0 + 0x256]) 从 2 切到 3 时精准重武装 3 帧，
+    随后在 2 <-> 3 之间稳态交替保持 WF=0（零 DMA 风暴）。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+    install_in_vm(uc, hdr)
+
+    stub_fn = STUB_CODE_VA
+    uc.mem_write(stub_fn, struct.pack("<I", 0xE12FFF1E))
+
+    def on_stub(mu, _address, _size, _user):
+        p2 = mu.reg_read(UC_ARM_REG_R1)
+        co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+        mu.mem_write(co + 0x0C, bytes([1, 32, 32, 1, 0]))
+        mu.mem_write(co + 0x14, struct.pack("<I", 0))
+        mu.mem_write(co + 0x18, b"\x00")
+
+    uc.hook_add(UC_HOOK_CODE, on_stub, begin=stub_fn, end=stub_fn + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 2 * 4, stub_fn)  # B[4]
+
+    p1, p2, coord_a, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    p0 = STUB_DATA_VA + 0x1600
+    uc.mem_write(p0, b"\x00" * 0x400)
+    w32(uc, p1, p0)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b4 = u32(uc, VTABLE_B_VA + 4 * 4)
+
+    # 1) uc_SRAM = 2 完成 3 帧武装并收敛
+    uc.mem_write(p0 + 0x256, bytes([2]))
+    wfs_2 = []
+    for _ in range(4):
+        call_arm_fn(uc, fn_b4, (p1, p2))
+        wfs_2.append(uc.mem_read(coord_a + 0x18, 1)[0])
+    assert wfs_2 == [1, 1, 1, 0], f"uc_SRAM=2 初始序列异常: {wfs_2}"
+
+    # 2) 切换到未见过的 uc_SRAM = 3：重武装 3 帧并收敛
+    uc.mem_write(p0 + 0x256, bytes([3]))
+    wfs_3 = []
+    for _ in range(4):
+        call_arm_fn(uc, fn_b4, (p1, p2))
+        wfs_3.append(uc.mem_read(coord_a + 0x18, 1)[0])
+    assert wfs_3 == [1, 1, 1, 0], f"uc_SRAM=3 切换序列异常: {wfs_3}"
+
+    # 3) 在已见过的 2 <-> 3 之间交替 10 帧：全部保持 WF=0
+    for i in range(10):
+        uc.mem_write(p0 + 0x256, bytes([2 if (i & 1) == 0 else 3]))
+        call_arm_fn(uc, fn_b4, (p1, p2))
+        assert uc.mem_read(coord_a + 0x18, 1)[0] == 0
     assert ro_violations == []

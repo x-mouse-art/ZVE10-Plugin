@@ -16,7 +16,7 @@
   <a href="#赞助支持"><img src="https://img.shields.io/badge/赞助-Token%20支持-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="赞助支持"></a>
 </p>
 
-[English](README.en.md) · **简体中文** · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [ภาษาไทย](README.th.md)
+[English](README.en.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [ภาษาไทย](README.th.md) · [Bahasa Indonesia](README.id.md)
 
 [功能一览](#-功能一览) · [快速开始](#-快速开始) · [常用快捷操作](#-常用快捷操作) · [文档与创作指南](#-文档与创作指南) · [ZVP-Share 滤镜与姿势市场](https://nolan2628.github.io/ZVP-Share/) · [社区交流](#-社区交流) · [赞助支持](#赞助支持)
 
@@ -32,15 +32,17 @@
 | 分类 | 核心功能 | 状态 | 一句话说明 |
 | :---: | :--- | :---: | :--- |
 | **浮层** | **左滑滤镜抽屉** | ✅ | 免卡内置 V2 / V1 共两套 56 款胶片滤镜、9 项实时微调与 SD 卡 `.zplook` 热导入，搭配 [ZVP-Share 滤镜市场](https://nolan2628.github.io/ZVP-Share/) 试色打包 |
-| **显示** | **人像姿势线稿引导** | ✅ | 右缘内滑直达主屏浮窗，16:9 居中避让底栏、按包名切换 `.zppose`、同套 5 视角与 `2×3` 多图预览、镜像与 4 向旋转，搭配 [ZVP-Share 姿势市场](https://nolan2628.github.io/ZVP-Share/) 预览合包 |
+| **显示** | **人像姿势线稿引导** | ✅ | 零浮窗纯净取景叠加（16:9 居中避让底栏，全程透传快门与触控对焦）；C1 独立设置子页选 `.zppose` 包、`2×3` 图库、5 视角、镜像与「开始拍摄」；支持重力感应自动旋屏、启用态 W/T 拨杆盲切（1.2s 顶部胶囊提示）与调参自动淡出至 15%（半按 S1 即时恢复），搭配 [ZVP-Share 姿势市场](https://nolan2628.github.io/ZVP-Share/) |
 | **显示** | **屏幕校色 / 构图遮罩** | ✅ | 仅改善机背 LCD 观感（不影响原片）的透明实时校色工作台；12 档画幅遮罩与三分辅助线 |
 | **显示** | **监看还原 / 伪色 / 调色盘 / 对焦框** | ✅ | Log/HLG 监看还原与仅监看伪色曝光辅助（阈值支持 SD 卡 `FALSECOLOR.TXT`）、长按 `Fn` 二维调色盘直出成片、单张照片回放自动显示合焦框 |
-| **影像** | **4.9K 超采 & 全幅合并采样** | ✅ | 解锁 4.9K 超采（1080p `8/10bit 422`、4K 150M）与 1080p `3×3` 硬件全幅合并低果冻录制，纯内存不写闪存 |
+| **影像** | **4.9K 超采 & 全幅合并采样** | ✅ | 解锁 4.9K 超采（1080p `8/10bit 422`、4K 150M）与 1080p `3×3` 硬件全幅合并低果冻录制，纯内存不写闪存（注：当前 `10-bit` 为 **10-bit 文件容器容纳 8-bit 内容**，实际色彩过渡效果介于 `8-bit` 与真 `10-bit` 之间） |
+| **影像** | **RAW 外录（HD 30P `cRAW` · USB）** | 🧪 | 位于「影像」磁贴右侧（默认 `ZVP_FEAT_CRAW=OFF` 开发特性）；支持 `2016×1134` 硬件 ARW2 `cRAW`（`1.0 B/px`，暗部近 **12-bit**、全范围等价约 **11-bit**），严格仅限 USB PC 遥控外录（**禁用 SD 卡**），进页/切档自动联动回 `XAVC HD 30P` 并带**非视频档实时提示**；配套独立桌面程序 **`ZVP-Tool.exe`**（无黑框 GUI、中英文实时切换、握手状态显示、PC 控制启停与连续多段、自定义并记忆输出目录、带进度条解包为 16-bit Linear CinemaDNG 序列 + 同名 `.WAV`，统一前缀 `ZVP_USB_*`）；`SSD 录制` 与 `4.9K 30` 暂置灰待打通 |
 | **影像** | **自定义安全快门** | ✅ | 按实时等效焦距自动维持拍照最低安全快门下限（自动隔离视频模式） |
+| **影像** | **录像自动锁定 (AWB/AE)** | ✅ | 4 档开关（`关 / AWB / AE / AWB+AE`），开录自动锁定白平衡与曝光、停录自动释放，配右上角 `AWB-L` 指示与变焦拨杆手动切换 AWB 锁定（纯原厂模型接口，零写闪存与 NVRAM） |
 | **工具** | **对焦包围 / 胶片包围 / 双重曝光** | ✅ | 多步进自动对焦包围、2/3 张多滤镜胶片模拟包围、机内双重曝光（半透鬼影预览与 EXIF 保留） |
-| **工具** | **自定义快门音** | ✅ | 内置音效 + SD 卡 `.WAV` 导入，支持连拍每帧发声与拍摄左上角快捷切换浮窗 |
-| **操控** | **虚拟模式拨盘 / 拨杆 / 跳 S&Q / 全触控** | ✅ | 变焦拨杆 24 项自定义、虚拟模式拨盘直切 P/A/S/M 与 PP、**模式键跳过 S&Q（拍照↔录像直切不中断 Timecode）**、左右边缘手势开关、原厂 MENU/Fn/回放全触控 |
-| **系统** | **翻转自适应 / 5GHz Wi-Fi / 复位** | ✅ | 180° 自拍屏自动转向、中国区 5GHz Wi-Fi 一键切换、双击一键安全复位 |
+| **工具** | **自定义快门音 & 无线文件共享** | ✅ | 左侧内置音效 + SD 卡 `.WAV` 导入与左上角浮窗；右侧无线文件共享（HTTP 扫码相册支持 `全部/JPG/ARW/MP4`、索尼原厂 `THMBNL` 视频封面缩略图、**SD 卡根目录浏览器**与独立全选隔离，另支持 LocalSend / FTP 边拍边推与 5GHz AP/STA） |
+| **操控** | **虚拟模式拨盘 / 拨杆 / 跳 S&Q / 全触控** | ✅ | 变焦拨杆 25 项自定义（含手动 AWB 锁定）、虚拟模式拨盘直切 P/A/S/M 与 PP、**模式键跳过 S&Q（拍照↔录像直切不中断 Timecode）**、左右边缘手势开关、原厂 MENU/Fn/回放全触控 |
+| **系统** | **翻转自适应 / 5GHz Wi-Fi / 温度浮窗 / 复位** | ✅ | 180° 自拍屏自动转向、中国区 5GHz Wi-Fi **按需激活**（开启仅待命零写 NVRAM，启用/调用 Wi-Fi 时自动启动）、通栏温度浮窗、双击一键安全复位 |
 | — | **超级连拍** | 🚧 | 路线图规划开发中 |
 | — | **[新UI](https://github.com/nolan2628/ZVE10-Astra-Public)** | 🚧 | 正在开发，支持 Creator App |
 
@@ -53,11 +55,15 @@
 - **全局守则与路由**：[`AGENTS.md`](AGENTS.md)
 - **安装与排错 Skill**：[`.agents/skills/zve10-plugin-install/SKILL.md`](.agents/skills/zve10-plugin-install/SKILL.md)
 
-Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** 自动获取 **完整版（`full`）** 或 **精简版（`lite`）** 多语言预编译包（支持简体中文 / English / Tiếng Việt / 日本語 / ภาษาไทย，亦可直接在仓库 **Actions -> Custom Plugin Build** 网页勾选模块在线自定义打包），并严格串行完成校验、体检、推机、启用与日志验收。
+Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** 自动获取 **完整版（`full`）** 或 **精简版（`lite`）** 多语言预编译包（支持简体中文 / 繁體中文 / English / Tiếng Việt / 日本語 / ภาษาไทย / Bahasa Indonesia；如需**自选功能模块**，请先 **Fork 本仓库**，在自己仓库的 **Actions -> Custom Plugin Build** 云端勾选构建，**强制约束禁止普通用户本地编译，本地编译仅限开发者**），并严格串行完成校验、体检、推机、启用与日志验收。
 
 ### 方式二：手动 USB 安装与自行编译
 - **Windows 首次连机须知**：下载 [`zadig-2.9.exe`](https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe) 为大容量存储（`054C:0D95`）与服务模式（`054C:0336`）安装 **`libusbK`** 驱动；通信时相机弹出 **「请检查所连接的设备」** 属正常现象，**切勿拔线**。
 - 完整安装命令、卸载步骤、主机单测与多语言交叉编译请见 **[安装与开发者说明](docs/developer-guide.md)**。
+
+### 方式三：Android 端安装（实验性）
+- 需 **Shizuku** 或 **Root** 权限。
+- 该方式为实验性方案，具体步骤与注意事项请参考项目：**[xiguadoudou/ZV-E10-Installer](https://github.com/xiguadoudou/ZV-E10-Installer)**。
 
 ### 安全与回退保障
 1. **拔卡即停**：未插 SD 卡开机时插件保持休眠，100% 原厂启动。
@@ -75,9 +81,9 @@ Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE
 | :--- | :--- | :--- |
 | **按 `C1` 键** | 打开 / 关闭插件主菜单 | 可在「操控」改为长按 ≥500ms 防误触 |
 | **左边缘向右滑** | 呼出 **滤镜抽屉** | 不中断快门；「操控」页可独立开关 |
-| **右边缘向左滑** | 开启 / 关闭 **姿势线稿浮窗** | 16:9 居中避让底栏；「操控」页可独立开关 |
+| **右边缘向左滑** | 开启 / 关闭 **姿势线稿** | 零浮窗纯净取景，16:9 居中避让底栏；启用态 W/T 拨杆临时切姿；「操控」页可独立开关 |
 | **长按 `Fn` 键** | 呼出 **二维调色盘 / WB 偏移** | 实时直出成片；「操控」页可关闭 |
-| **变焦拨杆 / 长按中央键** | 呼出 **虚拟模式拨盘** 等 24 项功能 | 在「操控」页自由配置 W / T 两端 |
+| **变焦拨杆 / 长按中央键** | 呼出 **虚拟模式拨盘** 等 25 项功能 | 在「操控」页自由配置 W / T 两端（含手动 AWB 锁定） |
 
 ---
 
@@ -89,7 +95,7 @@ Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE
 | 手动命令行推机、卸载、从源码交叉编译与目录结构 | **[安装与开发者说明（中文）](docs/developer-guide.md)** · [English](docs/developer-guide.en.md) |
 | 用 `.cube` / `.xmp` / `.dcp` 或参考图训练自定义滤镜并打 `.zplook` 包 | **[滤镜训练 Skill](.agents/skills/zve10-look-train/SKILL.md)** · [ZVP-Share 滤镜市场](https://nolan2628.github.io/ZVP-Share/) |
 | 用 AI 生图、真实照片重绘或本地抽线制作 5 视角 `.zppose` 姿势包 | **[姿势制作与打包 Skill](.agents/skills/zve10-pose-pack/SKILL.md)** · [ZVP-Share 姿势市场](https://nolan2628.github.io/ZVP-Share/) |
-| 了解虚拟模式拨盘、色彩管线逆向或 640×480 UI 规范 | [虚拟模式拨盘](docs/virtual-mode-dial.md) · [色彩管道映射](docs/zve10_color_pipeline_map.md) · [DESIGN.md](DESIGN.md) |
+| 了解虚拟模式拨盘、色彩管线逆向、USB RAW 外录架构或 640×480 UI 规范 | [虚拟模式拨盘](docs/virtual-mode-dial.md) · [色彩管道映射](docs/zve10_color_pipeline_map.md) · [USB 外录架构](docs/zve10_usb_rec_architecture.md) · [DESIGN.md](DESIGN.md) |
 
 ---
 
@@ -119,7 +125,7 @@ Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE
 
 | 项目 | 开源协议 | 贡献与参考内容 |
 | :--- | :---: | :--- |
-| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | 索尼快门音频编码、示例 WAV 音效及电影色彩管线与滤镜实现研究参考 |
+| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | 索尼快门音频编码、示例 WAV 音效、白平衡优化（AWB 优先级）及电影色彩管线与滤镜实现研究参考 |
 | [nolan2628/ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public) | `MIT` | ZV-E10 屏幕叠加层绘制与按键触控框架基础 |
 | [dino2048/ZV-E10-5GHz-WiFi-Unlock](https://github.com/dino2048/ZV-E10-5GHz-WiFi-Unlock) | `MIT` | 一代 ZV-E10 原生 5GHz Wi-Fi 频段与信道解锁参考 |
 | [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | ZV-E10 原厂主菜单与 Fn 菜单全界面触控 (`MTF2`)、超采 / 10-bit 4:2:2 与高码率 (`HdComp0` / `Cine422` / `BitrateBoost` → `zvp_hires.h/.c`) 及 Mode 10 全幅合并采样 (`OpenGate32` → `zvp_opengate.h/.c`) 逆向研究与补丁参考 |

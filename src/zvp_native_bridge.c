@@ -37,6 +37,29 @@ int zvp_bridge_init_platform(zvp_wifi5g_platform_ops_t *out_wifi_ops,
     return 0;
 }
 
+#if ZVP_FEAT_CRAW
+int zvp_bridge_init_craw_ops(zvp_craw_platform_ops_t *out_craw_ops)
+{
+    if (!out_craw_ops) {
+        return -1;
+    }
+    memset(out_craw_ops, 0, sizeof(*out_craw_ops));
+    out_craw_ops->phys_read              = zvp_hal_phys_read;
+    out_craw_ops->phys_write             = zvp_hal_phys_write;
+    out_craw_ops->dmm_alloc              = zvp_hal_dmm_alloc;
+    out_craw_ops->dmm_free               = zvp_hal_dmm_free;
+    out_craw_ops->fsys_open_direct       = zvp_hal_fsys_open_direct;
+    out_craw_ops->fsys_write_direct      = zvp_hal_fsys_write_direct;
+    out_craw_ops->fsys_close             = zvp_hal_fsys_close;
+    out_craw_ops->fsys_seek              = zvp_hal_fsys_seek;
+    out_craw_ops->fsys_write_file_direct = zvp_hal_fsys_write_file_direct;
+    out_craw_ops->fsys_get_free_mb       = zvp_hal_fsys_get_free_mb;
+    out_craw_ops->mono_ms                = zvp_monotonic_ms;
+    out_craw_ops->log_msg                = zvp_hal_log_msg;
+    return 0;
+}
+#endif
+
 /* ============================================================================
  * 原厂 WB 状态读取桥接（FW 2.03 / viewUnified2.so）
  *
@@ -220,6 +243,16 @@ static int lut_plat_refresh_preview(int8_t req_sharpness,
     fn_get_stock_t fn_get    = (fn_get_stock_t)(vb + 0x005C03F5u);
     fn_submit_t    fn_submit = (fn_submit_t)(vb + 0x005C0469u);
 
+    /* 失败节流：get_stock 失败后 1000ms 内不再敲打原厂视图管线，
+     * 避免唤醒/巡检自愈循环在 viewUnified2 半重建状态下高频重入 (Issue #152) */
+    static uint64_t s_fail_hold_until_ms = 0u;
+    uint64_t call_now = zvp_monotonic_ms();
+    if (s_fail_hold_until_ms != 0u && call_now < s_fail_hold_until_ms) {
+        local.rc = -EAGAIN;
+        if (out_info) *out_info = local;
+        return local.rc;
+    }
+
     int32_t style = 0, box = 0, contrast = 0, saturation = 0, stock_sharp = 0;
     int rc = fn_get(0u, 0u, &style, &box, &contrast, &saturation, &stock_sharp, 0, 0);
     local.style = style;
@@ -234,13 +267,15 @@ static int lut_plat_refresh_preview(int8_t req_sharpness,
     static int32_t  s_last_ok_rc = 0x7fffffff;
     uint64_t log_now = zvp_monotonic_ms();
 
-    if (rc != 0 || (uint32_t)style > 19u) {
+    if (rc != 0 || (uint32_t)style > 19u || !zvp_lut_sharpness_valid(stock_sharp)) {
         local.rc = (rc != 0) ? rc : -EINVAL;
+        s_fail_hold_until_ms = call_now + 1000u;
         if (local.rc != s_last_err_rc || log_now < s_last_err_log_ms ||
             (log_now - s_last_err_log_ms) >= 2000u) {
             s_last_err_rc = local.rc;
             s_last_err_log_ms = log_now;
-            zvp_logf("[lut] preview get_stock failed rc=%d style=%d", rc, (int)style);
+            zvp_logf("[lut] preview get_stock failed rc=%d style=%d sharp=%d",
+                     rc, (int)style, (int)stock_sharp);
         }
         if (out_info) *out_info = local;
         return local.rc;
@@ -249,6 +284,7 @@ static int lut_plat_refresh_preview(int8_t req_sharpness,
     if (io_native_sharpness && zvp_lut_sharpness_valid(stock_sharp)) {
         *io_native_sharpness = (int8_t)stock_sharp;
     }
+    s_fail_hold_until_ms = 0u;
 
     int32_t eff_sharp = req_sharpness;
     if (eff_sharp == ZVP_LUT_SHARPNESS_NATIVE) {
@@ -324,14 +360,34 @@ static void fill_repeated_le16(uint8_t *buf, size_t count, uint16_t val)
     }
 }
 
+static bool check_uniform_le16(const uint8_t *buf, size_t count)
+{
+    if (count == 0u) {
+        return false;
+    }
+    uint8_t lo = buf[0];
+    uint8_t hi = buf[1];
+    for (size_t i = 1u; i < count; i++) {
+        if (buf[i * 2u] != lo || buf[i * 2u + 1u] != hi) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool verify_yap_signature(const uint8_t *b)
 {
     if (b[0x26] != 0x01u || b[0x27] != 0x01u) return false; /* apc_lpf */
     if (b[0x2c] != 0x01u || b[0x2d] != 0x01u) return false; /* apc_mask tail */
-    if (!check_repeated_le16(b + 0x0be, 11u, 0x0000u)) return false; /* yld_slope_l */
-    if (!check_repeated_le16(b + 0x0e4, 11u, 0x0008u)) return false; /* yld_slope_h */
-    if (!check_repeated_le16(b + 0x110, 11u, 0x0040u)) return false; /* yld_ofst_l */
-    if (!check_repeated_le16(b + 0x13c, 11u, 0x00d5u)) return false; /* yld_sofst_h */
+    /* 下面四组是 11 通道 tone 参数。原厂固件会按拍摄模式/风格改写其数值
+     * （实机观测：yld_slope_l 0→6、yld_slope_h 8→10、yld_ofst_l 0x40→0x24、
+     *  yld_sofst_h 0xd5→0xde），锁死具体值会导致安全复位在校验阶段误拒、
+     *  整次复位返回失败（phase=FAILED）而无法还原胶片颗粒。
+     *  颗粒写入本身不触碰这四组字段，因此这里只校验 11 通道一致的结构特征。 */
+    if (!check_uniform_le16(b + 0x0be, 11u)) return false; /* yld_slope_l */
+    if (!check_uniform_le16(b + 0x0e4, 11u)) return false; /* yld_slope_h */
+    if (!check_uniform_le16(b + 0x110, 11u)) return false; /* yld_ofst_l */
+    if (!check_uniform_le16(b + 0x13c, 11u)) return false; /* yld_sofst_h */
     if (!check_repeated_le16(b + 0x15c,  6u, 0x0001u)) return false; /* acmpm_6 */
     return true;
 }
@@ -874,25 +930,70 @@ static const zvp_movie_bk_desc_t k_movie_bk_desc[] = {
 };
 
 #define ZVP_MOVIE_SNAP_CNT (sizeof(k_movie_bk_desc) / sizeof(k_movie_bk_desc[0]))
-static bool    s_movie_orig_captured = false;
-static uint8_t s_movie_orig_vals[ZVP_MOVIE_SNAP_CNT];
-static bool    s_movie_orig_valid[ZVP_MOVIE_SNAP_CNT];
+_Static_assert(ZVP_MOVIE_SNAP_CNT <= ZVP_MOVIE_SNAP_MAX_KEYS,
+               "movie backup snapshot capacity exceeded");
 
-static void movie_capture_orig_snapshot(void)
+/* 内存缓存（权威副本在 /setting/zvp/movie_snap.bin；跨重启/拔电池不丢失） */
+static bool                   s_movie_snap_loaded = false;
+static zvp_movie_snap_disk_t  s_movie_snap;
+
+static void movie_snap_log_values(const char *tag, const zvp_movie_snap_disk_t *snap)
 {
-    if (s_movie_orig_captured) {
-        return;
+    zvp_logf("[movie_sync] %s: dirty=%u tv_sys=%u fmt=%u spec52=%u sz=%u 4k=%u/%u/%u hd=%u/%u/%u",
+             tag, (unsigned)snap->dirty, (unsigned)snap->tv_sys,
+             (unsigned)snap->vals[0], (unsigned)snap->vals[1], (unsigned)snap->vals[11],
+             (unsigned)snap->vals[2], (unsigned)snap->vals[3], (unsigned)snap->vals[14],
+             (unsigned)snap->vals[4], (unsigned)snap->vals[5], (unsigned)snap->vals[15]);
+}
+
+/* 从磁盘加载持久化快照到内存缓存。
+ * 返回 0=有效快照已加载; -ENOENT=不存在; -EINVAL=文件损坏/不匹配; 其他=IO/HAL 错误。 */
+static int movie_snap_load_persisted(void)
+{
+    if (s_movie_snap_loaded) {
+        return 0;
     }
+    zvp_movie_snap_disk_t disk;
+    memset(&disk, 0, sizeof(disk));
+    size_t len = 0u;
+    int rc = zvp_hal_read_file(ZVP_MOVIE_SNAP_PATH, &disk, sizeof(disk), &len);
+    if (rc != 0) {
+        return rc;
+    }
+    if (!zvp_movie_snap_validate(&disk, len) || disk.count != (uint8_t)ZVP_MOVIE_SNAP_CNT) {
+        zvp_logf("[movie_sync] persisted snapshot invalid (len=%u), ignored", (unsigned)len);
+        return -EINVAL;
+    }
+    s_movie_snap = disk;
+    s_movie_snap_loaded = true;
+    movie_snap_log_values("loaded persisted snapshot", &s_movie_snap);
+    return 0;
+}
+
+/* 仅在磁盘不存在有效快照时，才从 Backup 抓取原厂值；任一键读取失败即中止。 */
+static int movie_capture_orig_snapshot(uint8_t tv_sys)
+{
+    if (s_movie_snap_loaded) {
+        return 0;
+    }
+    uint8_t vals[ZVP_MOVIE_SNAP_MAX_KEYS];
+    uint8_t valid[ZVP_MOVIE_SNAP_MAX_KEYS];
+    memset(vals, 0, sizeof(vals));
+    memset(valid, 0, sizeof(valid));
     for (size_t i = 0; i < ZVP_MOVIE_SNAP_CNT; ++i) {
         uint8_t v = 0u;
-        s_movie_orig_valid[i] = movie_read_u8(k_movie_bk_desc[i].bkid, k_movie_bk_desc[i].non_mr_only, &v);
-        s_movie_orig_vals[i] = v;
+        if (!movie_read_u8(k_movie_bk_desc[i].bkid, k_movie_bk_desc[i].non_mr_only, &v)) {
+            zvp_logf("[movie_sync] abort: snapshot read fail bkid=0x%08x idx=%u",
+                     (unsigned)k_movie_bk_desc[i].bkid, (unsigned)i);
+            return -EIO;
+        }
+        vals[i] = v;
+        valid[i] = 1u;
     }
-    s_movie_orig_captured = true;
-    zvp_logf("[movie_sync] orig snapshot: fmt=%u spec52=%u sz=%u 4k=%u/%u/%u hd=%u/%u/%u",
-             (unsigned)s_movie_orig_vals[0], (unsigned)s_movie_orig_vals[1], (unsigned)s_movie_orig_vals[11],
-             (unsigned)s_movie_orig_vals[2], (unsigned)s_movie_orig_vals[3], (unsigned)s_movie_orig_vals[14],
-             (unsigned)s_movie_orig_vals[4], (unsigned)s_movie_orig_vals[5], (unsigned)s_movie_orig_vals[15]);
+    zvp_movie_snap_finalize(&s_movie_snap, (uint8_t)ZVP_MOVIE_SNAP_CNT, 0u, tv_sys, vals, valid);
+    s_movie_snap_loaded = true;
+    movie_snap_log_values("orig snapshot", &s_movie_snap);
+    return 0;
 }
 
 static bool movie_already_at_spec(zvp_movie_spec_t spec, bool is_mr)
@@ -941,10 +1042,12 @@ int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec)
         return -EBUSY;
     }
 
-    movie_capture_orig_snapshot();
-
+    /* Issue #115：必须先读取并校验 TV 制式；读取失败/非法值一律中止，不得回落到固定表 */
     uint8_t tv_sys = 0u;
-    if (!movie_read_u8(ZVP_BKID_MV_TV_SYS, true, &tv_sys) && !s_movie_orig_captured) {
+    bool tv_ok = movie_read_u8(ZVP_BKID_MV_TV_SYS, true, &tv_sys);
+    if (!zvp_movie_sync_tv_sys_valid(tv_ok ? 0 : -EIO, tv_sys)) {
+        zvp_logf("[movie_sync] abort spec=%u: tv_sys read invalid (ok=%d val=%u)",
+                 (unsigned)spec, tv_ok ? 1 : 0, (unsigned)tv_sys);
         return -ENOSYS;
     }
     bool is_ntsc = (tv_sys == 1u);
@@ -955,6 +1058,30 @@ int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec)
                  (unsigned)spec, is_ntsc ? "NTSC" : "PAL", is_mr ? 1 : 0);
         return 0;
     }
+    /* Issue #115：PAL 无经过实机验证的 Backup 表，拒绝把 NTSC 帧率组合写入 PAL 机身 */
+    if (!zvp_movie_sync_spec_allowed(is_ntsc, spec)) {
+        zvp_logf("[movie_sync] abort spec=%u: PAL tables not verified (tv_sys=%u, mr=%d)",
+                 (unsigned)spec, (unsigned)tv_sys, is_mr ? 1 : 0);
+        return -ENOTSUP;
+    }
+
+    /* 先取快照：优先复用磁盘上已有的有效原厂快照，避免把插件值当成原值再次抓取 */
+    int lrc = movie_snap_load_persisted();
+    if (lrc != 0) {
+        int crc = movie_capture_orig_snapshot(tv_sys);
+        if (crc != 0) {
+            return crc;
+        }
+    }
+    /* 先落盘 dirty=1 快照并确认成功，再触碰任何 Backup 键；落盘失败则整个同步中止 */
+    zvp_movie_snap_set_dirty(&s_movie_snap, 1u);
+    int src = zvp_hal_atomic_write_file(ZVP_MOVIE_SNAP_DIR, ZVP_MOVIE_SNAP_PATH,
+                                        &s_movie_snap, sizeof(s_movie_snap));
+    if (src != 0) {
+        zvp_logf("[movie_sync] abort spec=%u: persist snapshot failed rc=%d", (unsigned)spec, src);
+        return -EIO;
+    }
+    zvp_logf("[movie_sync] persisted dirty snapshot (%u keys)", (unsigned)s_movie_snap.count);
 
     static const zvp_movie_bk_entry_t k_4k_30p_tbl[] = {
         { 0x01070087u, 0x03A3u, 9u,  false },
@@ -1007,8 +1134,11 @@ int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec)
 
 int zvp_bridge_restore_movie_rec_snapshot(void)
 {
-    if (!s_movie_orig_captured) {
-        return 0;
+    if (!s_movie_snap_loaded) {
+        int lrc = movie_snap_load_persisted();
+        if (lrc != 0) {
+            return 0; /* 无持久化快照可还原 */
+        }
     }
     if (zvp_hal_is_movie_recording()) {
         zvp_logf("[movie_sync] skip restore: camera is recording");
@@ -1017,12 +1147,12 @@ int zvp_bridge_restore_movie_rec_snapshot(void)
     bool is_mr = zvp_hal_is_mr_mode();
     int last_err = 0;
     for (size_t i = 0; i < ZVP_MOVIE_SNAP_CNT; ++i) {
-        if (!s_movie_orig_valid[i]) {
+        if (i >= (size_t)s_movie_snap.count || !s_movie_snap.valid[i]) {
             continue;
         }
         int wrc = movie_write_entry(k_movie_bk_desc[i].bkid,
                                     k_movie_bk_desc[i].cache_item_id,
-                                    s_movie_orig_vals[i],
+                                    s_movie_snap.vals[i],
                                     k_movie_bk_desc[i].non_mr_only,
                                     is_mr);
         if (wrc != 0 && last_err == 0) {
@@ -1030,10 +1160,43 @@ int zvp_bridge_restore_movie_rec_snapshot(void)
         }
     }
     if (last_err == 0) {
-        s_movie_orig_captured = false;
+        /* 全部写回并校验成功后才清理持久化快照；失败则保留供下次启动/复位重试 */
+        int rrc = zvp_hal_remove_file(ZVP_MOVIE_SNAP_PATH);
+        if (rrc != 0) {
+            zvp_logf("[movie_sync] remove persisted snapshot failed rc=%d", rrc);
+        }
+        memset(&s_movie_snap, 0, sizeof(s_movie_snap));
+        s_movie_snap_loaded = false;
     }
     zvp_logf("[movie_sync] restored orig snapshot (mr=%d) rc=%d", is_mr ? 1 : 0, last_err);
     return last_err;
+}
+
+int zvp_bridge_movie_rec_recover_boot(void)
+{
+    int lrc = movie_snap_load_persisted();
+    if (lrc != 0) {
+        if (lrc == -EINVAL) {
+            /* 损坏/不匹配的快照文件不保留，避免阻塞后续重新抓取 */
+            (void)zvp_hal_remove_file(ZVP_MOVIE_SNAP_PATH);
+            zvp_logf("[movie_sync] boot recovery: removed invalid snapshot");
+        }
+        return 0;
+    }
+    if (!s_movie_snap.dirty) {
+        (void)zvp_hal_remove_file(ZVP_MOVIE_SNAP_PATH);
+        memset(&s_movie_snap, 0, sizeof(s_movie_snap));
+        s_movie_snap_loaded = false;
+        return 0;
+    }
+    zvp_logf("[movie_sync] boot recovery: restoring dirty snapshot (tv_sys=%u)",
+             (unsigned)s_movie_snap.tv_sys);
+    int rrc = zvp_bridge_restore_movie_rec_snapshot();
+    if (rrc != 0) {
+        zvp_logf("[movie_sync] boot recovery failed rc=%d (snapshot kept)", rrc);
+        return rrc;
+    }
+    return 1;
 }
 
 int zvp_bridge_init_opengate_ops(zvp_opengate_platform_ops_t *out_ops)
@@ -1666,11 +1829,12 @@ int zvp_bridge_init_pose_ops(zvp_pose_platform_ops_t *out_ops)
     }
     memset(out_ops, 0, sizeof(*out_ops));
 #if !defined(ZVP_HOST_TEST)
-    out_ops->scan_sd_poses      = zvp_hal_scan_sd_poses;
-    out_ops->read_sd_range      = zvp_hal_read_sd_range;
-    out_ops->is_dexp_active     = pose_plat_is_dexp_active;
-    out_ops->is_movie_recording = zvp_hal_is_movie_recording;
-    out_ops->alloc              = pose_plat_alloc;
+    out_ops->scan_sd_poses         = zvp_hal_scan_sd_poses;
+    out_ops->read_sd_range         = zvp_hal_read_sd_range;
+    out_ops->is_dexp_active        = pose_plat_is_dexp_active;
+    out_ops->is_movie_recording    = zvp_hal_is_movie_recording;
+    out_ops->read_orientation_exif = zvp_hal_read_camera_orientation;
+    out_ops->alloc                 = pose_plat_alloc;
     out_ops->free            = pose_plat_free;
     out_ops->before_buf_free = zvp_ui_pose_overlay_detach;
     out_ops->log_msg         = pose_plat_log;
@@ -2185,3 +2349,118 @@ int zvp_bridge_init_filter_log_ops(zvp_filter_log_ops_t *out_ops)
     return 0;
 }
 #endif /* ZVP_FEAT_FILTER_LOG */
+
+#if ZVP_FEAT_REC_LOCK
+#if !defined(ZVP_HOST_TEST)
+typedef int (*zvp_rl_fn_get_i_t)(void);
+typedef int (*zvp_rl_fn_set_i_t)(int val);
+
+static struct {
+    bool              probed;
+    zvp_rl_fn_get_i_t get_ael;
+    zvp_rl_fn_set_i_t set_ael;
+    zvp_rl_fn_get_i_t get_awbl;
+} s_rl_syms;
+
+static void rl_ensure_syms(void)
+{
+    if (s_rl_syms.probed) {
+        return;
+    }
+    s_rl_syms.probed = true;
+    s_rl_syms.get_ael = (zvp_rl_fn_get_i_t)zvp_hal_find_sym(
+        "_ZN24CmnViewModelWrpCameraAel6getAelEv", "/usr/lib/viewUnified2.so");
+    s_rl_syms.set_ael = (zvp_rl_fn_set_i_t)zvp_hal_find_sym(
+        "_ZN24CmnViewModelWrpCameraAel6setAelEi", "/usr/lib/viewUnified2.so");
+    s_rl_syms.get_awbl = (zvp_rl_fn_get_i_t)zvp_hal_find_sym(
+        "_ZN24CmnViewModelWrpCameraAwb6getAwbEv", "/usr/lib/viewUnified2.so");
+    zvp_logf("[reclock] syms get_ael=%p set_ael=%p get_awbl=%p",
+             (void *)s_rl_syms.get_ael,
+             (void *)s_rl_syms.set_ael,
+             (void *)s_rl_syms.get_awbl);
+}
+
+static bool rl_plat_is_recording(void)
+{
+#if ZVP_FEAT_ZOOM_LEVER
+    zvp_shoot_state_t ss;
+    zvp_bridge_read_shoot_state(&ss);
+    if (ss.valid) {
+        return ss.recording;
+    }
+#endif
+    return zvp_hal_is_movie_recording();
+}
+
+static bool rl_plat_read_wb_mode(int *out_mode)
+{
+    if (!out_mode) {
+        return false;
+    }
+    zvp_wb_state_t wb;
+    if (!zvp_bridge_wb_read(&wb) || !wb.valid) {
+        return false;
+    }
+    *out_mode = wb.mode;
+    return true;
+}
+
+static int rl_plat_get_ael(void)
+{
+    rl_ensure_syms();
+    return s_rl_syms.get_ael ? s_rl_syms.get_ael() : -1;
+}
+
+static int rl_plat_set_ael(int val)
+{
+    rl_ensure_syms();
+    if (!s_rl_syms.set_ael) {
+        return -ENOSYS;
+    }
+    return s_rl_syms.set_ael(val);
+}
+
+static int rl_plat_get_awbl(void)
+{
+    rl_ensure_syms();
+    return s_rl_syms.get_awbl ? s_rl_syms.get_awbl() : -1;
+}
+
+static int rl_plat_set_awbl(bool lock)
+{
+    unsigned long key = 0x9BEu;
+    int val = lock ? ZVP_RECLOCK_AWBL_ON : ZVP_RECLOCK_AWBL_OFF;
+    int nrc = 0;
+    return zvp_hal_model_exec_ints(false, ZVP_SONY_MODEL_CAMERA_VIEW,
+                                   0xD4u, 1u, &key, &val, &nrc);
+}
+
+static void rl_plat_log(const char *msg)
+{
+    if (msg && msg[0]) {
+        zvp_logf("%s", msg);
+    }
+}
+#endif /* !ZVP_HOST_TEST */
+
+int zvp_bridge_init_rec_lock_ops(zvp_rec_lock_ops_t *out_ops)
+{
+    if (!out_ops) {
+        return -1;
+    }
+    memset(out_ops, 0, sizeof(*out_ops));
+#if !defined(ZVP_HOST_TEST)
+    out_ops->read_file         = zvp_hal_read_file;
+    out_ops->atomic_write_file = zvp_hal_atomic_write_file;
+    out_ops->remove_file       = zvp_hal_remove_file;
+    out_ops->is_recording      = rl_plat_is_recording;
+    out_ops->read_wb_mode      = rl_plat_read_wb_mode;
+    out_ops->get_ael           = rl_plat_get_ael;
+    out_ops->set_ael           = rl_plat_set_ael;
+    out_ops->get_awbl          = rl_plat_get_awbl;
+    out_ops->set_awbl          = rl_plat_set_awbl;
+    out_ops->log_line          = rl_plat_log;
+#endif
+    return 0;
+}
+#endif /* ZVP_FEAT_REC_LOCK */

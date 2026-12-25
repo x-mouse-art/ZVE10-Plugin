@@ -1,38 +1,138 @@
-# ZVE10-Plugin cho Sony ZV-E10 đời đầu
+<div align="center">
 
-[English](README.en.md) · [简体中文](README.md) · **Tiếng Việt** · [日本語](README.ja.md) · [ภาษาไทย](README.th.md)
+# ZVE10-Plugin
 
-Plugin bổ sung bảng chỉnh màu, điều khiển cảm ứng, khung bố cục và âm màn trập cho Sony ZV-E10 đời đầu (`ILCE-ZV-E10`). Bản Việt hóa dịch các menu và thông báo của plugin. Menu gốc của Sony dùng ngôn ngữ đã chọn trên máy.
+**Plugin gọn nhẹ mở khóa thêm nhiều tính năng hữu ích cho Sony ZV-E10 đời đầu (`ILCE-ZV-E10`)**
 
-## Dùng giao diện
+Không phá hủy hệ thống gốc · Menu nổi bán trong suốt tối giản · Khôi phục gốc tức thì
 
-- Nhấn **C1** để mở hoặc đóng menu chính Bento gồm **5 thẻ trên cùng (`Màn / Ảnh / Công / Phím / Hệ`)**. Ở màn hình ngắm chụp, **vuốt từ cạnh trái sang phải** để mở nhanh **ngăn kéo Bộ lọc**, và **vuốt từ cạnh phải sang trái** để bật/tắt **Dáng mẫu (Pose Guide)** (cả hai không làm gián đoạn nút chụp S1/S2). Trong thẻ **Phím**, có thể đổi C1 sang chế độ nhấn giữ, bật/tắt **Vuốt trái LUT**, **Vuốt phải Dáng**, cảm ứng Menu/Fn gốc, **Vòng chế độ ảo** (cần zoom / giữ nút giữa) và gán 24 chức năng cho **Cần zoom** W/T.
-- Trong **ngăn kéo Bộ lọc**, tích hợp sẵn cả **Gói V2 (mặc định, 56 mẫu hiệu chuẩn mới)** lẫn **Gói V1 (cổ điển 56 mẫu)** ngay trong plugin (chuyển đổi không cần thẻ nhớ trong mục **SD** và tự lưu qua lần khởi động lại), hỗ trợ 9 thanh tinh chỉnh (`Drag-to-Peek`, chạm giữ/đặt lại) hoặc mở thẻ **SD** để nhập tệp `.zplook` từ `/ZVP/` trên thẻ SD hay `/setting/zvp/bundles/` trên máy (tải thêm bộ lọc & gói dáng tại [ZVP-Share](https://nolan2628.github.io/ZVP-Share/)).
-- Trong thẻ **Màn** (`Hiển thị`): cân chỉnh màn hình LCD qua **bàn chỉnh màu trong suốt** (**BH** và **TP** là bão hòa và tương phản, chỉ tác động màn hình), mở **bàn chọn Khung tỷ lệ** (12 khung & lưới 1/3), bật **Dáng mẫu** (lớp phủ nét vẽ căn giữa khung 16:9 tránh thanh thông số dưới, 2 thanh nổi trên/dưới đổi gói `.zppose` trong `/ZVP/POSES/`, đổi 5 góc chụp, lưới xem trước `2×3`, lật gương, xoay 4 chiều, 4 màu/độ mờ; đóng gói bằng `tools/pack_pose_bundle.py`), chuyển **LUT Xem** (Log/HLG), mở **Bảng màu** (giữ **Fn** ngoài màn hình chụp) và bật/tắt **Khung AF** khi xem lại ảnh đơn (`0x2027`/`0x2037`, bảo vệ xóa ảnh và RAW+JPEG).
-- Trong thẻ **Ảnh**: chỉnh **Lấy mẫu video** (**4.9K -> HD/4K** hoặc **Gộp HD 3×3** giữ góc nhìn 1.00× giảm méo rolling shutter; phát lại trên máy hỗ trợ `8bit 420`, `422` xem trên PC) và **Tốc độ an toàn**.
-- Trong thẻ **Công**: điều khiển **Chụp chồng nét** (Focus Bracket), **Chụp dải màu** (Film Bracket), **Phơi sáng kép** (Double Exposure) và chọn/nghe thử **Âm thanh màn trập**.
-- Trong thẻ **Hệ**: bật/tắt tự xoay 180°, **Wi-Fi 5GHz (CN)**, kiểm tra trạng thái thẻ nhớ và **Khôi phục gốc** an toàn.
+<p>
+  <img src="https://img.shields.io/badge/Máy%20ảnh-Sony%20ZV--E10%20(Đời%201)-black?style=flat-square" height="20" alt="Máy ảnh hỗ trợ">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Giấy%20phép-GPLv3-blue?style=flat-square" height="20" alt="GPL-3.0 License"></a>
+  <a href="https://nolan2628.github.io/ZVP-Share/"><img src="https://img.shields.io/badge/ZVP--Share-Chợ%20LUT%20%26%20Dáng%20mẫu-2563eb?style=flat-square" height="20" alt="ZVP-Share Hub"></a>
+  <a href="https://github.com/nolan2628/ZVE10-Plugin/stargazers"><img src="https://img.shields.io/github/stars/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Stars"></a>
+  <a href="https://github.com/nolan2628/ZVE10-Plugin/issues"><img src="https://img.shields.io/github/issues/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Issues"></a>
+  <a href="https://discord.gg/wdF3y3xCYR"><img src="https://img.shields.io/badge/Discord-Cộng%20đồng-5865F2?style=flat-square&logo=discord&logoColor=white" height="20" alt="Discord"></a>
+  <a href="#tài-trợ"><img src="https://img.shields.io/badge/Tài%20trợ-Hỗ%20trợ%20Token-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="Tài trợ"></a>
+</p>
 
-## Tự tạo bộ lọc `.zplook` & gói dáng `.zppose`
+[English](README.en.md) · [简体中文](README.md) · [繁體中文](README.zh-TW.md) · **Tiếng Việt** · [日本語](README.ja.md) · [ภาษาไทย](README.th.md) · [Bahasa Indonesia](README.id.md)
 
-- **Huấn luyện bộ lọc màu (`.zplook`)**: dùng `tools/train_zve10_look.py` (hỗ trợ `--cube` / `--xmp` / `--dcp` / `--pairs-dir`, tùy chọn `--warm-cube` + `--wb-telemetry` cho Stage 3 đa nhiệt độ màu) và đóng gói bằng `tools/pack_zplook.py bundle` (tối đa 64 mẫu/gói), chép vào `/ZVP/` trên thẻ SD. Chi tiết quy chuẩn thẻ màu 96 ô (sRGB/6500K) và ngưỡng kiểm định ΔE xem tại [`.agents/skills/zve10-look-train/SKILL.md`](.agents/skills/zve10-look-train/SKILL.md).
-- **Tạo & đóng gói dáng mẫu (`.zppose`)**: tải sẵn hoặc gộp gói dáng trực tuyến tại [ZVP-Share](https://nolan2628.github.io/ZVP-Share/), hoặc tự tạo bằng cách **tạo nét vẽ 3D từ văn bản bằng AI**, **dùng AI vẽ lại dáng từ ảnh chân dung thật** (lọc sạch nền/bóng và mở rộng đủ 5 góc), tách nét cục bộ từ ảnh thật (`--from-photo`), hoặc dùng nét vẽ có sẵn (`#FFFFFF`, viền ngoài đen đậm + nét cấu trúc 3D xám nhạt); đóng gói bằng `tools/pack_pose_bundle.py pack` với hậu tố `_front / _diag / _side / _high / _low / _back`, kiểm tra `verify --upright` và giữ mỗi gói `<= 512 KiB` trong `/ZVP/POSES/`. Chi tiết mẫu prompt AI xem [`.agents/skills/zve10-pose-pack/SKILL.md`](.agents/skills/zve10-pose-pack/SKILL.md).
+[Tính năng](#-tính-năng) · [Bắt đầu nhanh](#-bắt-đầu-nhanh) · [Thao tác nhanh](#-thao-tác-nhanh) · [Tài liệu & Hướng dẫn](#-tài-liệu--hướng-dẫn) · [ZVP-Share Hub](https://nolan2628.github.io/ZVP-Share/) · [Cộng đồng](#-cộng-đồng) · [Tài trợ](#tài-trợ)
 
-## Tải bản dựng sẵn hoặc biên dịch bản tiếng Việt
+</div>
 
-Bản tiếng Việt hiện có sẵn gói dựng sẵn trên **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** (`libzve10plugin-full-vi.so` / `libzve10plugin-lite-vi.so`), hoặc tùy chỉnh trực tuyến qua **Actions -> Custom Plugin Build**. Nếu muốn tự biên dịch từ mã nguồn trên Linux hoặc WSL2, chuẩn bị môi trường ARM của dự án theo [hướng dẫn dành cho nhà phát triển](docs/developer-guide.en.md) (xem thêm [hướng dẫn sử dụng chi tiết](docs/user-guide.en.md)), rồi chạy các lệnh sau từ thư mục gốc của repo.
+---
 
-```sh
-cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
-cmake --build build-arm-vi -j
-```
+## ✨ Tính năng
 
-Thư viện được tạo tại `build-arm-vi/libzve10plugin.so` (hoặc truyền `--so <đường_dẫn_file_release>` cho `probe_zve10_runtime.py`). Ba cỡ phông tiếng Việt đã có sẵn trong mã nguồn.
+> [!NOTE]
+> Chỉ dành cho **Sony ZV-E10 đời đầu (`ILCE-ZV-E10`)** (đã xác minh trên FW `2.02 / 2.03`; không hỗ trợ ZV-E10 II). Các mục ✅ đều đã kiểm chứng thực tế trên máy.
 
-Để kiểm tra trên máy tính, chạy bộ kiểm thử chung và hai bộ kiểm thử giao diện.
+| Nhóm | Tính năng | Trạng thái | Tóm tắt |
+| :---: | :--- | :---: | :--- |
+| **Lớp phủ** | **Ngăn kéo Bộ lọc vuốt cạnh trái** | ✅ | Tích hợp sẵn 2 gói V2 & V1 (mỗi gói 56 mẫu phim), 9 thanh tinh chỉnh trực tiếp, nhập nóng `.zplook` từ thẻ SD và [ZVP-Share Hub](https://nolan2628.github.io/ZVP-Share/) |
+| **Hiển thị** | **Hướng dẫn dáng chụp chân dung** | ✅ | Lớp phủ nét vẽ sạch không thanh nổi trên màn hình ngắm (căn giữa 16:9 tránh thanh dưới, xuyên suốt nút chụp & chạm lấy nét); trang cài đặt C1 chọn gói `.zppose`, lưới `2×3`, 5 góc chụp, lật gương & nút Bắt đầu; tự xoay theo trọng lực, đổi dáng tạm bằng cần W/T (thông báo đỉnh 1.2s), tự mờ 15% khi chỉnh thông số (rõ lại ngay khi nhấn nửa nút S1) cùng [ZVP-Share Poses](https://nolan2628.github.io/ZVP-Share/) |
+| **Hiển thị** | **Cân chỉnh LCD / Khung tỷ lệ** | ✅ | Bàn cân chỉnh màu LCD trong suốt (không ảnh hưởng ảnh/video gốc); 12 khung tỷ lệ & lưới quy tắc 1/3 |
+| **Hiển thị** | **LUT Xem / False Color / Bảng màu / Khung AF** | ✅ | Khôi phục LUT Xem Log/HLG, hỗ trợ phơi sáng False Color (tùy chỉnh ngưỡng qua `FALSECOLOR.TXT`), nhấn giữ `Fn` mở bảng màu 2D ghi thẳng vào ảnh, hiển thị khung AF khi xem lại ảnh đơn |
+| **Ảnh** | **Lấy mẫu 4.9K & Gộp điểm ảnh toàn khung** | ✅ | Mở khóa 4.9K oversampling (1080p `8/10-bit 4:2:2`, 4K 150M) và gộp phần cứng `3×3` 1080p giảm méo rolling shutter, chỉ chạy trên RAM (Lưu ý: chế độ `10-bit` hiện là **container 10-bit chứa nội dung 8-bit**, độ chuyển màu thực tế nằm giữa `8-bit` và `10-bit` thật) |
+| **Ảnh** | **Ghi RAW ngoài (`HD 30P cRAW · USB`)** | 🧪 | Nằm trong thẻ **Ảnh** (mặc định `ZVP_FEAT_CRAW=OFF`); ghi `2016×1134` ARW2 `cRAW` phần cứng (`1.0 B/px`, vùng tối gần **12-bit**, toàn dải tương đương ~**11-bit**), chỉ hỗ trợ **USB PC Remote (khóa ghi thẻ SD)**, tự đồng bộ về `XAVC HD 30P` kèm **cảnh báo khi không ở chế độ quay phim**; đi kèm ứng dụng GUI độc lập **`ZVP-Tool.exe`** (không cửa sổ dòng lệnh, chuyển đổi Trung/Anh tức thì, trạng thái bắt tay, PC điều khiển bật/tắt ghi nhiều đoạn, nhớ thư mục xuất, giải nén CinemaDNG + `.WAV` có thanh tiến trình, tiền tố `ZVP_USB_*`); `Ghi SSD` & `4.9K 30` tạm tắt chờ hoàn thiện |
+| **Ảnh** | **Tốc độ an toàn** | ✅ | Tự duy trì ngưỡng tốc độ màn trập tối thiểu khi chụp ảnh theo tiêu cự tương đương thực tế (tách biệt với chế độ quay) |
+| **Ảnh** | **Tự khóa khi quay (AWB/AE)** | ✅ | Công tắc 4 mức (`Tắt / AWB / AE / AWB+AE`), tự khóa AWB & AE khi quay và tự nhả khi dừng, nhãn `AWB-L` góc trên phải & gán cần zoom khóa AWB thủ công (giao diện gốc, không ghi NVRAM) |
+| **Công cụ** | **Chụp chồng nét / Dải màu / Phơi sáng kép** | ✅ | Chụp chồng nét tự động đa bước, chụp dải màu 2/3 tấm trên RAM, phơi sáng kép ngay trên máy (xem trước bóng mờ & giữ EXIF) |
+| **Công cụ** | **Âm màn trập & Chia sẻ tệp không dây** | ✅ | Trái: âm dựng sẵn + nhập `.WAV` từ SD & widget góc trên trái; Phải: Chia sẻ tệp không dây (album HTTP lọc `Tất cả/JPG/ARW/MP4`, ảnh bìa MP4 từ `THMBNL` gốc, **duyệt thư mục gốc thẻ SD**, tách riêng lựa chọn, kèm LocalSend / FTP đẩy tự động & 5GHz AP/STA) |
+| **Điều khiển** | **Vòng chế độ ảo / Cần zoom / Bỏ qua S&Q / Cảm ứng** | ✅ | 25 chức năng cho cần zoom W/T (gồm khóa AWB thủ công), Vòng chế độ ảo (P/A/S/M & PP), **bỏ qua chế độ S&Q (chuyển nhanh Chụp↔Quay không ngắt Timecode)**, bật/tắt vuốt cạnh & cảm ứng đầy đủ MENU/Fn/Xem lại gốc |
+| **Hệ thống** | **Tự xoay 180° / Wi-Fi 5GHz / Nhiệt độ / Khôi phục** | ✅ | Tự xoay màn hình lật 180°, mở khóa Wi-Fi 5GHz (CN) **theo nhu cầu** (chỉ kích hoạt khi bật/dùng Wi-Fi, không ghi NVRAM khi rảnh), thanh nhiệt độ toàn chiều rộng & nhấn đúp khôi phục gốc an toàn |
+| — | **Siêu chụp liên thanh** | 🚧 | Đang lên kế hoạch phát triển |
+| — | **[Giao diện mới](https://github.com/nolan2628/ZVE10-Astra-Public)** | 🚧 | Đang phát triển, hỗ trợ Creator App |
 
-```sh
-cmake -S . -B build-host -DZVP_BUILD_HOST_TESTS=ON
-cmake --build build-host -j
-ctest --test-dir build-host --output-on-failure
-```
+---
+
+## 🚀 Bắt đầu nhanh
+
+### Cách 1: Cài đặt có AI Agent hướng dẫn (Khuyến nghị)
+Kết nối ZV-E10 qua USB (chế độ **Lưu trữ lớn / Mass Storage**) và yêu cầu trợ lý AI (Antigravity / Claude Code / Cursor...) đọc:
+- **Quy tắc chung & điều phối**: [`AGENTS.md`](AGENTS.md)
+- **Skill cài đặt & xử lý lỗi**: [`.agents/skills/zve10-plugin-install/SKILL.md`](.agents/skills/zve10-plugin-install/SKILL.md)
+
+Agent sẽ tự tải đúng bản **`full`** hoặc **`lite`** (`zh` / `tw` / `en` / `vi` / `ja` / `th` / `id`) từ **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** (nếu muốn **tự chọn mô-đun tính năng**, hãy **Fork repo này** và dựng trên đám mây qua **Actions -> Custom Plugin Build** — **nghiêm cấm người dùng phổ thông biên dịch cục bộ; biên dịch cục bộ chỉ dành cho nhà phát triển**), sau đó kiểm tra SHA256/ABI, khám sức khỏe máy, chuyển tệp, bật preload và kiểm chứng log từng bước.
+
+### Cách 2: Cài đặt USB thủ công & Biên dịch từ mã nguồn
+- **Lưu ý driver Windows lần đầu**: Tải [`zadig-2.9.exe`](https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe) và cài driver **`libusbK`** cho cả Mass Storage (`054C:0D95`) và Service Mode (`054C:0336`). Thông báo **"Check the connected device"** trên LCD khi giao tiếp USB là bình thường — **tuyệt đối không rút cáp**.
+- Lệnh CLI đầy đủ, gỡ cài đặt, kiểm thử máy chủ và hướng dẫn biên dịch chéo ARM xem tại **[Hướng dẫn cài đặt & nhà phát triển](docs/developer-guide.en.md)**.
+
+### Cách 3: Cài đặt trên Android (Thử nghiệm)
+- Yêu cầu quyền **Shizuku** hoặc **Root**.
+- Đây là phương thức thử nghiệm. Xem chi tiết và lưu ý tại **[xiguadoudou/ZV-E10-Installer](https://github.com/xiguadoudou/ZV-E10-Installer)**.
+
+### An toàn & Khôi phục nguyên bản tức thì
+1. **Rút thẻ là tắt**: Khởi động không có thẻ SD sẽ chạy 100% nguyên bản Sony.
+2. **Công tắc thẻ SD (`ZVP_OFF` / `ZVP_UNINSTALL`)**: Tạo tệp rỗng `ZVP_OFF` ở thư mục gốc SD để tạm tắt khi khởi động; tạo `ZVP_UNINSTALL` để gỡ cài đặt hoàn toàn và hoàn tác khóa NVRAM mà không cần máy tính.
+3. **Khôi phục an toàn trên máy**: Chạm **Hệ thống -> Khôi phục gốc** hai lần trong vòng 3 giây để đưa toàn bộ cài đặt về mặc định.
+
+> [!CAUTION]
+> **Miễn trừ trách nhiệm**: Plugin thử nghiệm không chính thức, chỉ dành cho Sony ZV-E10 đời đầu (`ILCE-ZV-E10`). Vui lòng sao lưu cài đặt trước khi sử dụng; người dùng tự chịu mọi rủi ro.
+
+---
+
+## 🎮 Thao tác nhanh
+
+| Thao tác / Phím | Tính năng | Ghi chú |
+| :--- | :--- | :--- |
+| **Nhấn `C1`** | Mở / đóng menu chính plugin | Có thể đổi sang nhấn giữ ≥500ms trong **Điều khiển** |
+| **Vuốt phải từ cạnh trái** | Mở **Ngăn kéo Bộ lọc** | Không ngắt nút chụp; bật/tắt trong **Điều khiển** |
+| **Vuốt trái từ cạnh phải** | Bật / tắt **Dáng mẫu** | Lớp phủ sạch không thanh nổi; đổi dáng bằng cần W/T khi bật |
+| **Nhấn giữ `Fn` (≥500ms)** | Mở **Bảng màu / WB 2D** | Ghi thẳng vào ảnh chụp; bật/tắt trong **Điều khiển** |
+| **Cần zoom / Giữ nút giữa** | **Vòng chế độ ảo** & 25 chức năng | Gán riêng cho W / T trong **Điều khiển** (gồm khóa AWB thủ công) |
+
+---
+
+## 📚 Tài liệu & Hướng dẫn
+
+| Bạn muốn làm gì | Tài liệu / Agent Skill |
+| :--- | :--- |
+| Xem chi tiết mọi tính năng, thư mục thẻ SD & thông số | **[Hướng dẫn sử dụng (English)](docs/user-guide.en.md)** · [简体中文](docs/user-guide.md) |
+| Cài USB thủ công, gỡ cài đặt, biên dịch mã nguồn & cấu trúc repo | **[Hướng dẫn nhà phát triển (English)](docs/developer-guide.en.md)** · [简体中文](docs/developer-guide.md) |
+| Huấn luyện bộ lọc `.zplook` từ `.cube` / `.xmp` / `.dcp` hoặc cặp ảnh | **[Skill huấn luyện bộ lọc](.agents/skills/zve10-look-train/SKILL.md)** · [ZVP-Share Looks](https://nolan2628.github.io/ZVP-Share/) |
+| Tạo gói dáng 5 góc `.zppose` bằng AI, vẽ lại từ ảnh hoặc `--from-photo` | **[Skill tạo gói dáng](.agents/skills/zve10-pose-pack/SKILL.md)** · [ZVP-Share Poses](https://nolan2628.github.io/ZVP-Share/) |
+| Tìm hiểu sâu: Vòng chế độ ảo, ống kính/màu, ghi RAW USB & chuẩn UI 640×480 | [Virtual Mode Dial](docs/virtual-mode-dial.md) · [Color Pipeline Map](docs/zve10_color_pipeline_map.md) · [USB ExtRec Architecture](docs/zve10_usb_rec_architecture.md) · [DESIGN.md](DESIGN.md) |
+
+---
+
+## 🤝 Cộng đồng
+
+Tham gia cộng đồng Discord để chia sẻ trải nghiệm, báo lỗi hoặc thảo luận tính năng mới:
+
+<p>
+  <a href="https://discord.gg/wdF3y3xCYR"><img src="https://img.shields.io/badge/Discord-Tham%20gia%20cộng%20đồng-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="28" alt="Discord"></a>
+</p>
+
+---
+
+## Tài trợ
+
+Nếu dự án này hữu ích cho việc nghiên cứu kỹ thuật đảo ngược firmware Sony hoặc phát triển plugin của bạn, bạn có thể ủng hộ chi phí phần cứng và **AI token** qua WeChat Pay hoặc Alipay:
+
+| WeChat Pay | Alipay |
+| :---: | :---: |
+| <img src="docs/assets/sponsor-wechat.jpg" width="220" alt="WeChat Sponsor"> | <img src="docs/assets/sponsor-alipay.jpg" width="220" alt="Alipay Sponsor"> |
+
+---
+
+## 🙏 Cảm ơn các dự án mã nguồn mở
+
+| Dự án | Giấy phép | Đóng góp & tham khảo |
+| :--- | :---: | :--- |
+| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | Mã hóa âm màn trập Sony, WAV mẫu, tối ưu cân bằng trắng (AWB) và nghiên cứu ống kính màu phim |
+| [nolan2628/ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public) | `MIT` | Nền tảng vẽ lớp phủ màn hình và khung phím/cảm ứng cho ZV-E10 |
+| [dino2048/ZV-E10-5GHz-WiFi-Unlock](https://github.com/dino2048/ZV-E10-5GHz-WiFi-Unlock) | `MIT` | Tham khảo mở khóa băng tần & kênh Wi-Fi 5GHz gốc trên ZV-E10 đời đầu |
+| [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | Cảm ứng MENU/Fn gốc (`MTF2`), oversampling / 10-bit 4:2:2 & tăng bitrate (`HdComp0` / `Cine422` / `BitrateBoost` -> `zvp_hires.h/.c`), và Mode 10 Full-FOV Binning (`OpenGate32` -> `zvp_opengate.h/.c`) |
+| [nolan2628/Sony-ZVE-10-Camtool](https://github.com/nolan2628/Sony-ZVE-10-Camtool) | `See repo` | Kênh gỡ lỗi USB, chuyển tệp và khởi động lại cho ZV-E10 (`third_party/camtool`) |
+| [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) | `MIT` | Thư viện nền bắt tay USB MSC/Senser và xác thực dịch vụ Sony (`third_party/pmca`) |
+| [lvgl/lvgl](https://github.com/lvgl/lvgl) | `MIT` | Thư viện đồ họa gọn nhẹ vận hành menu nổi trên màn hình máy ảnh |
+
+---
+
+<div align="center">
+Mã nguồn & tài liệu gốc được phát hành theo <a href="LICENSE">GNU GPLv3</a> · Các thành phần bên thứ ba tuân thủ <a href="THIRD_PARTY_LICENSES.md">THIRD_PARTY_LICENSES.md</a> và giấy phép tương ứng
+</div>

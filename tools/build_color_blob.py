@@ -62,6 +62,7 @@ def main() -> int:
         "-ffreestanding",
         "-fno-builtin",
         "-fno-tree-loop-distribute-patterns",
+        "-mrestrict-it",
         "-nostdlib",
         "-O2",
         "-Wall",

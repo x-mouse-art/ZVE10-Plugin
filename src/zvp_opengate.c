@@ -240,7 +240,7 @@ void zvp_opengate_init(zvp_opengate_ctx_t *ctx, const zvp_opengate_platform_ops_
         ctx->ops = *ops;
     }
     snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-             ZVP_TR("Mode 10 合并采样已就绪 (默认关闭)", "Mode 10 Binning Ready (OFF)", "Gộp 3x3 sẵn sàng (tắt)", "Mode 10 ビニング待機 (既定オフ)", "Mode 10 Binning พร้อม (ปิด)"));
+             ZVP_TR("Mode 10 合并采样已就绪 (默认关闭)", "Mode 10 Binning Ready (OFF)", "Gộp 3x3 sẵn sàng (tắt)", "Mode 10 ビニング待機 (既定オフ)", "Mode 10 Binning พร้อม (ปิด)", "Binning Mode 10 Siap (OFF)", "Mode 10 合併取樣已就緒 (預設關閉)"));
 }
 
 int zvp_opengate_set_mode(zvp_opengate_ctx_t *ctx, zvp_opengate_mode_t mode)
@@ -252,14 +252,14 @@ int zvp_opengate_set_mode(zvp_opengate_ctx_t *ctx, zvp_opengate_mode_t mode)
         ctx->last_err = ZVP_OPENGATE_ERR_NO_OPS;
         ctx->last_err_site = -1;
         snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-                 ZVP_TR("未就绪: 缺少物理内存接口", "Not ready: missing phys ops", "Thiếu thao tác I/O vật lý", "未準備: 物理I/Oなし", "ไม่พร้อม: ไม่มี phys ops"));
+                 ZVP_TR("未就绪: 缺少物理内存接口", "Not ready: missing phys ops", "Thiếu thao tác I/O vật lý", "未準備: 物理I/Oなし", "ไม่พร้อม: ไม่มี phys ops", "Belum siap: phys ops kosong", "未就緒: 缺少實體記憶體介面"));
         return -1;
     }
     if (!verify_oril_header(ctx)) {
         ctx->last_err = ZVP_OPENGATE_ERR_ORIL_HDR;
         ctx->last_err_site = -1;
         snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-                 ZVP_TR("固件不匹配: av-cam ORIL 头异常", "FW mismatch: ORIL hdr error", "Sai firmware: lỗi đầu ORIL", "FW不一致: ORILヘッダ異常", "FW ไม่ตรง: หัว ORIL ผิด"));
+                 ZVP_TR("固件不匹配: av-cam ORIL 头异常", "FW mismatch: ORIL hdr error", "Sai firmware: lỗi đầu ORIL", "FW不一致: ORILヘッダ異常", "FW ไม่ตรง: หัว ORIL ผิด", "FW tak cocok: header ORIL err", "韌體不匹配: av-cam ORIL 頭異常"));
         return -1;
     }
 
@@ -268,7 +268,7 @@ int zvp_opengate_set_mode(zvp_opengate_ctx_t *ctx, zvp_opengate_mode_t mode)
         ctx->last_err = ZVP_OPENGATE_ERR_PREFLIGHT;
         ctx->last_err_site = bad_idx;
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("预检失败 @ site#%d (0x%08X)", "Preflight fail @ #%d (0x%08X)", "Lỗi kiểm tra #%d (0x%08X)", "事前検証失敗 @ #%d (0x%08X)", "ตรวจไม่ผ่าน @ #%d (0x%08X)"),
+                 ZVP_TR("预检失败 @ site#%d (0x%08X)", "Preflight fail @ #%d (0x%08X)", "Lỗi kiểm tra #%d (0x%08X)", "事前検証失敗 @ #%d (0x%08X)", "ตรวจไม่ผ่าน @ #%d (0x%08X)", "Preflight gagal @ #%d (0x%08X)", "預檢失敗 @ site#%d (0x%08X)"),
                  (int)bad_idx,
                  (bad_idx >= 0 && (uint32_t)bad_idx < ZVP_OPENGATE_SITE_COUNT)
                      ? k_opengate_sites[bad_idx].pa
@@ -284,7 +284,7 @@ int zvp_opengate_set_mode(zvp_opengate_ctx_t *ctx, zvp_opengate_mode_t mode)
             ctx->last_err = ZVP_OPENGATE_ERR_PREFLIGHT;
             ctx->last_err_site = (int32_t)i;
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     ZVP_TR("快照读取失败 @ site#%u", "Snapshot fail @ #%u", "Lỗi lưu trạng thái #%u", "スナップショット失敗 @ #%u", "อ่านสถานะพลาด @ #%u"), (unsigned)i);
+                     ZVP_TR("快照读取失败 @ site#%u", "Snapshot fail @ #%u", "Lỗi lưu trạng thái #%u", "スナップショット失敗 @ #%u", "อ่านสถานะพลาด @ #%u", "Gagal snapshot @ #%u", "快照讀取失敗 @ site#%u"), (unsigned)i);
             return -1;
         }
     }
@@ -305,8 +305,8 @@ int zvp_opengate_set_mode(zvp_opengate_ctx_t *ctx, zvp_opengate_mode_t mode)
             ctx->last_err = rollback_ok ? ZVP_OPENGATE_ERR_WRITE_ROLLED : ZVP_OPENGATE_ERR_ROLLBACK_FAIL;
             ctx->last_err_site = (int32_t)i;
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     rollback_ok ? ZVP_TR("写入失败并已回滚 @ site#%u", "Write fail, rolled back #%u", "Lỗi ghi, đã hoàn tác #%u", "書込失敗・復元済 @ #%u", "เขียนพลาด คืนค่าแล้ว @ #%u")
-                                 : ZVP_TR("写入及回滚失败 @ site#%u", "Write & rollback fail #%u", "Lỗi ghi và hoàn tác #%u", "書込・復元失敗 @ #%u", "เขียนและคืนค่าพลาด @ #%u"),
+                     rollback_ok ? ZVP_TR("写入失败并已回滚 @ site#%u", "Write fail, rolled back #%u", "Lỗi ghi, đã hoàn tác #%u", "書込失敗・復元済 @ #%u", "เขียนพลาด คืนค่าแล้ว @ #%u", "Gagal tulis, pulih #%u", "寫入失敗並已回滾 @ site#%u")
+                                 : ZVP_TR("写入及回滚失败 @ site#%u", "Write & rollback fail #%u", "Lỗi ghi và hoàn tác #%u", "書込・復元失敗 @ #%u", "เขียนและคืนค่าพลาด @ #%u", "Gagal tulis & pulih #%u", "寫入及回滾失敗 @ site#%u"),
                      (unsigned)i);
             return -1;
         }
@@ -323,15 +323,15 @@ int zvp_opengate_set_mode(zvp_opengate_ctx_t *ctx, zvp_opengate_mode_t mode)
 
     if (mode == ZVP_OPENGATE_MODE_BINNING_24P) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("合并采样 24p (16:9 3x3) 已启用 (改写 %u 位点)", "Binning 24p 16:9 ON (%u sites)", "Bật gộp 3x3 24p (%u vị trí)", "ビニング 24p (16:9 3x3) 有効 (%u箇所)", "เปิด Binning 24p 16:9 (%u จุด)"),
+                 ZVP_TR("合并采样 24p (16:9 3x3) 已启用 (改写 %u 位点)", "Binning 24p 16:9 ON (%u sites)", "Bật gộp 3x3 24p (%u vị trí)", "ビニング 24p (16:9 3x3) 有効 (%u箇所)", "เปิด Binning 24p 16:9 (%u จุด)", "Binning 24p 16:9 ON (%u titik)", "合併取樣 24p (16:9 3x3) 已啟用 (改寫 %u 位點)"),
                  (unsigned)written);
     } else if (mode == ZVP_OPENGATE_MODE_BINNING_30P) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("合并采样 25/30p (16:9 3x3) 已启用 (改写 %u 位点)", "Binning 25/30p 16:9 ON (%u sites)", "Bật gộp 3x3 25/30p (%u vị trí)", "ビニング 25/30p (16:9 3x3) 有効 (%u箇所)", "เปิด Binning 25/30p 16:9 (%u จุด)"),
+                 ZVP_TR("合并采样 25/30p (16:9 3x3) 已启用 (改写 %u 位点)", "Binning 25/30p 16:9 ON (%u sites)", "Bật gộp 3x3 25/30p (%u vị trí)", "ビニング 25/30p (16:9 3x3) 有効 (%u箇所)", "เปิด Binning 25/30p 16:9 (%u จุด)", "Binning 25/30p 16:9 ON (%u titik)", "合併取樣 25/30p (16:9 3x3) 已啟用 (改寫 %u 位點)"),
                  (unsigned)written);
     } else {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("已还原原厂模式 (恢复 %u 位点)", "Restored Stock Mode (%u sites)", "Đã về chế độ gốc (%u vị trí)", "純正モードへ復元 (%u箇所)", "คืนค่าโหมดเดิมแล้ว (%u จุด)"),
+                 ZVP_TR("已还原原厂模式 (恢复 %u 位点)", "Restored Stock Mode (%u sites)", "Đã về chế độ gốc (%u vị trí)", "純正モードへ復元 (%u箇所)", "คืนค่าโหมดเดิมแล้ว (%u จุด)", "Mode Bawaan Pulih (%u titik)", "已還原原廠模式 (恢復 %u 位點)"),
                  (unsigned)written);
     }
     return 0;

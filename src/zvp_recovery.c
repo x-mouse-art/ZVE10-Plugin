@@ -12,7 +12,7 @@ void zvp_recovery_init(zvp_recovery_ctx_t *rec)
     memset(rec, 0, sizeof(*rec));
     rec->phase = ZVP_REC_IDLE;
     snprintf(rec->status_text, sizeof(rec->status_text), "%s",
-             ZVP_TR("就绪 (双击全量恢复默认)", "Ready (tap twice to reset all)", "Sẵn sàng (chạm hai lần để đặt lại)", "準備完了 (2回タップで全初期化)", "พร้อม (แตะ 2 ครั้งเพื่อรีเซ็ต)"));
+             ZVP_TR("就绪 (双击全量恢复默认)", "Ready (tap twice to reset all)", "Sẵn sàng (chạm hai lần để đặt lại)", "準備完了 (2回タップで全初期化)", "พร้อม (แตะ 2 ครั้งเพื่อรีเซ็ต)", "Siap (ketuk 2x untuk reset)", "就緒 (雙擊全量恢復預設)"));
 }
 
 void zvp_recovery_set_full_reset_cb(zvp_recovery_ctx_t *rec,
@@ -26,6 +26,17 @@ void zvp_recovery_set_full_reset_cb(zvp_recovery_ctx_t *rec,
     rec->full_reset_user = user_data;
 }
 
+void zvp_recovery_set_post_success_cb(zvp_recovery_ctx_t *rec,
+                                      zvp_recovery_extra_fn cb,
+                                      void *user_data)
+{
+    if (!rec) {
+        return;
+    }
+    rec->post_success_cb = cb;
+    rec->post_success_user = user_data;
+}
+
 void zvp_recovery_tick(zvp_recovery_ctx_t *rec, uint64_t now_ms)
 {
     if (!rec) {
@@ -36,7 +47,7 @@ void zvp_recovery_tick(zvp_recovery_ctx_t *rec, uint64_t now_ms)
             (now_ms - rec->armed_at_ms) >= ZVP_RECOVERY_ARM_TIMEOUT_MS) {
             rec->phase = ZVP_REC_IDLE;
             snprintf(rec->status_text, sizeof(rec->status_text), "%s",
-                     ZVP_TR("已取消确认，再次点击开始复位", "Canceled, tap to start reset", "Đã hủy, chạm để đặt lại", "確認をキャンセル、再タップで開始", "ยกเลิกแล้ว แตะใหม่เพื่อรีเซ็ต"));
+                     ZVP_TR("已取消确认，再次点击开始复位", "Canceled, tap to start reset", "Đã hủy, chạm để đặt lại", "確認をキャンセル、再タップで開始", "ยกเลิกแล้ว แตะใหม่เพื่อรีเซ็ต", "Dibatalkan, ketuk untuk reset", "已取消確認，再次點選開始復位"));
         }
     }
 }
@@ -112,7 +123,7 @@ zvp_recovery_phase_t zvp_recovery_trigger(zvp_recovery_ctx_t *rec,
         rec->phase = ZVP_REC_ARMED;
         rec->armed_at_ms = now_ms;
         snprintf(rec->status_text, sizeof(rec->status_text), "%s",
-                 ZVP_TR("再次点击确认全量复位 (3秒内)", "Tap again to confirm (3s)", "Chạm lại trong 3 giây để xác nhận", "3秒以内に再タップで確定", "แตะอีกครั้งใน 3 วินาทีเพื่อยืนยัน"));
+                 ZVP_TR("再次点击确认全量复位 (3秒内)", "Tap again to confirm (3s)", "Chạm lại trong 3 giây để xác nhận", "3秒以内に再タップで確定", "แตะอีกครั้งใน 3 วินาทีเพื่อยืนยัน", "Ketuk lagi konfirmasi (3d)", "再次點選確認全量復位 (3秒內)"));
         return rec->phase;
     }
 
@@ -126,6 +137,8 @@ zvp_recovery_phase_t zvp_recovery_trigger(zvp_recovery_ctx_t *rec,
 
     if (wifi) {
         wifi->enabled = false;
+        wifi->backup_applied = false;
+        wifi->last_poll_ms = 0u;
     }
 
     if (rec->full_reset_cb) {
@@ -134,22 +147,30 @@ zvp_recovery_phase_t zvp_recovery_trigger(zvp_recovery_ctx_t *rec,
         }
     }
 
+    /* 仅全部回滚成功后才执行收尾清理（删除 prefs 等）；部分失败保留 prefs，
+     * 让下次开机门禁回滚仍能取到其中的原厂 Wi-Fi / 缩放 Backup 备份字段 */
+    if (rc_mem == 0 && rc_bk == 0 && rc_extra == 0 && rec->post_success_cb) {
+        if (rec->post_success_cb(rec->post_success_user) != 0) {
+            rc_extra = -1;
+        }
+    }
+
     if (rc_mem == 0 && rc_bk == 0 && rc_extra == 0) {
         if (wifi) {
             wifi->state = ZVP_PATCH_IDLE;
             snprintf(wifi->last_msg, sizeof(wifi->last_msg), "%s",
-                     ZVP_TR("待机 (已恢复原厂 2.4GHz)", "Standby (Stock 2.4GHz)", "Chờ (2.4GHz gốc)", "待機 (純正 2.4GHz 復元済)", "รอใช้งาน (คืนค่า 2.4GHz เดิม)"));
+                     ZVP_TR("待机 (已恢复原厂 2.4GHz)", "Standby (Stock 2.4GHz)", "Chờ (2.4GHz gốc)", "待機 (純正 2.4GHz 復元済)", "รอใช้งาน (คืนค่า 2.4GHz เดิม)", "Siaga (2.4GHz Bawaan)", "待機 (已恢復原廠 2.4GHz)"));
         }
         rec->phase = ZVP_REC_DONE;
         snprintf(rec->status_text, sizeof(rec->status_text), "%s",
-                 ZVP_TR("已全量回退所有修改与配置", "All mods & cfg restored", "Đã khôi phục cài đặt gốc", "全変更と設定を初期化しました", "คืนค่าการปรับแต่งทั้งหมดแล้ว"));
+                 ZVP_TR("已全量回退所有修改与配置", "All mods & cfg restored", "Đã khôi phục cài đặt gốc", "全変更と設定を初期化しました", "คืนค่าการปรับแต่งทั้งหมดแล้ว", "Semua mod & cfg dipulihkan", "已全量回退所有修改與配置"));
     } else {
         if (wifi) {
             wifi->state = ZVP_PATCH_ERROR;
         }
         rec->phase = ZVP_REC_FAILED;
         snprintf(rec->status_text, sizeof(rec->status_text), "%s",
-                 ZVP_TR("复位部分失败，建议重启相机", "Partial reset failed, reboot", "Đặt lại chưa xong, hãy khởi động lại", "一部初期化失敗・再起動を推奨", "รีเซ็ตไม่ครบ แนะนำรีสตาร์ท"));
+                 ZVP_TR("复位部分失败，建议重启相机", "Partial reset failed, reboot", "Đặt lại chưa xong, hãy khởi động lại", "一部初期化失敗・再起動を推奨", "รีเซ็ตไม่ครบ แนะนำรีสตาร์ท", "Sebagian reset gagal, reboot", "復位部分失敗，建議重啟相機"));
     }
 
     return rec->phase;

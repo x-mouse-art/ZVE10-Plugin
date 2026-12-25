@@ -2,6 +2,9 @@
 #define ZVP_HAL_H
 
 #include "zvp_runtime.h"
+#if ZVP_FEAT_CRAW
+#include "zvp_craw.h"
+#endif
 
 /* 日志辅助 */
 void zvp_hal_log_msg(const char *msg);
@@ -12,12 +15,26 @@ int       zvp_hal_read_mem(uintptr_t addr, void *out_buf, size_t len);
 int       zvp_hal_write_mem(uintptr_t addr, const void *buf, size_t len);
 int       zvp_hal_phys_read(uint32_t pa, void *out_buf, size_t len);
 int       zvp_hal_phys_write(uint32_t pa, const void *buf, size_t len);
+#if ZVP_FEAT_CRAW
+int       zvp_hal_dmm_alloc(uint32_t unit_type, uint16_t *out_uhdl, uint32_t *out_pa, uint32_t *out_sz);
+int       zvp_hal_dmm_free(uint16_t uhdl);
+#endif
 void      zvp_hal_sleep_ms(uint32_t ms);
 
 /* Sony libbackup / InfraFsys / POSIX 文件桥接 (hal_fsys.c) */
 uint32_t zvp_hal_get_mount_drives(void);
 int      zvp_hal_file_exists(const char *path);
 int      zvp_hal_remove_file(const char *path);
+#if ZVP_FEAT_CRAW
+int      zvp_hal_fsys_seek(int fh, uint64_t offset, int whence);
+int      zvp_hal_fsys_open_direct(const char *path, int *out_fh);
+int      zvp_hal_fsys_write_direct(int fh, uint32_t align_sz,
+                                   const zvp_craw_extent_t *exts, uint32_t count,
+                                   uint32_t total_bytes);
+int      zvp_hal_fsys_close(int fh);
+int      zvp_hal_fsys_write_file_direct(const char *path, uint32_t total_bytes,
+                                        const zvp_craw_extent_t *exts, uint32_t count);
+#endif
 int      zvp_hal_fsys_get_free_mb(uint32_t *out_free_mb);
 int      zvp_hal_fsys_get_free_mb_drv(int drv_char, uint32_t *out_free_mb);
 int      zvp_hal_read_file(const char *path, void *buf, size_t cap, size_t *out_len);
@@ -129,5 +146,10 @@ int   zvp_hal_mwrap_bk_read(int bkid, void *buf);
 int   zvp_hal_mwrap_bk_write(int bkid, const void *buf);
 int   zvp_hal_bkup_read(int bkid, void *buf);
 int   zvp_hal_bkup_write(int bkid, const void *buf);
+
+/* 重力朝向只读查询（InputService::getInputEventStatus(0x150702c0, 8)，零写入/零额外订阅）：
+ * 返回 EXIF 朝向码：1=横拍0°(手柄在右), 6=手柄朝下竖拍(CW 90°), 8=手柄朝上竖拍(CCW 90°)，
+ * 不可用/读取失败返回 0。 */
+uint8_t zvp_hal_read_camera_orientation(void);
 
 #endif /* ZVP_HAL_H */

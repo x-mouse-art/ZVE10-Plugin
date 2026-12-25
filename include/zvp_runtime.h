@@ -46,12 +46,29 @@
 #if ZVP_ENABLE_RAW14_PATCH
 #include "zvp_raw14_patch.h"
 #endif
+#if ZVP_ENABLE_AWB_PATCH
+#include "zvp_awb_patch.h"
+#endif
+#if ZVP_FEAT_REC_LOCK
+#include "zvp_rec_lock.h"
+#endif
+#if ZVP_FEAT_FILE_SHARE
+#include "zvp_share.h"
+#endif
 #if ZVP_FEAT_NATIVE_TOUCH
 #include "zvp_menu_touch.h"
 #endif
 #if ZVP_FEAT_ZOOM_LEVER
 #include "zvp_mode_dial_driver.h"
 #include "zvp_mode_dial_view.h"
+#endif
+#if ZVP_FEAT_CRAW
+#include "zvp_craw.h"
+#include "zvp_usb_rec.h"
+#include "zvp_usb_host_probe.h"
+#endif
+#if ZVP_FEAT_WIFI_SHELL
+#include "zvp_wifi_shell.h"
 #endif
 #include "lvgl.h"
 
@@ -100,6 +117,8 @@ int zvp_bridge_init_platform(zvp_wifi5g_platform_ops_t *out_wifi_ops,
 int zvp_bridge_init_hires_ops(zvp_hires_platform_ops_t *out_ops);
 int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec);
 int zvp_bridge_restore_movie_rec_snapshot(void);
+/* 开机自愈：存在未还原的持久化录像 Backup 快照时立即回滚。返回 1=已回滚, 0=无需处理, <0=失败 */
+int zvp_bridge_movie_rec_recover_boot(void);
 int zvp_bridge_init_opengate_ops(zvp_opengate_platform_ops_t *out_ops);
 #endif
 #if ZVP_FEAT_SAFETY_SHUTTER
@@ -126,8 +145,14 @@ int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops);
 #if ZVP_FEAT_FILTER_LOG
 int zvp_bridge_init_filter_log_ops(zvp_filter_log_ops_t *out_ops);
 #endif
+#if ZVP_FEAT_REC_LOCK
+int zvp_bridge_init_rec_lock_ops(zvp_rec_lock_ops_t *out_ops);
+#endif
 #if ZVP_FEAT_NATIVE_TOUCH
 int zvp_bridge_init_menu_touch_ops(zvp_menu_touch_ops_t *out_ops);
+#endif
+#if ZVP_FEAT_CRAW
+int zvp_bridge_init_craw_ops(zvp_craw_platform_ops_t *out_craw_ops);
 #endif
 int zvp_bridge_read_sd_file(const char *path, void *buf, size_t cap, size_t *out_len);
 
@@ -281,10 +306,10 @@ typedef enum {
     ZVP_LUT_CAT_FAV = 0,
     ZVP_LUT_CAT_SONY = 1,
     ZVP_LUT_CAT_FUJI = 2,
-    ZVP_LUT_CAT_HASSEL = 3,
-    ZVP_LUT_CAT_RICOH = 4,
-    ZVP_LUT_CAT_LUMIX = 5,
-    ZVP_LUT_CAT_ARRI = 6,
+    ZVP_LUT_CAT_RICOH = 3,
+    ZVP_LUT_CAT_LUMIX = 4,
+    ZVP_LUT_CAT_HASSEL_LEICA = 5,
+    ZVP_LUT_CAT_CINEMA = 6,
     ZVP_LUT_CAT_OTHER = 7,
     ZVP_LUT_CAT_COUNT = 8
 } zvp_lut_cat_e;
@@ -465,9 +490,12 @@ typedef struct zvp_runtime {
     uint64_t last_safety_poll_ms;
     uint64_t safety_toast_until_ms;
 #endif
+#if ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET
+    /* 对焦包围与胶片包围共用的曝光确认序列号，解耦自 FOCUS_BRACKET（Issue #153） */
+    volatile uint32_t fb_exp_seq;
+#endif
 #if ZVP_FEAT_FOCUS_BRACKET
     zvp_fb_ctx_t fb;
-    volatile uint32_t fb_exp_seq;
     uint64_t last_fb_poll_ms;
 #endif
 #if ZVP_FEAT_FILM_BRACKET
@@ -484,12 +512,15 @@ typedef struct zvp_runtime {
 #endif
 #if ZVP_FEAT_POSE_GUIDE
     zvp_pose_ctx_t pose;
+    uint32_t       handled_pose_param_seq;
+    uint32_t       handled_pose_s1_seq;
 #endif
 #if ZVP_FEAT_LUT
     zvp_lut_ctx_t lut;
     uint32_t lut_last_nonzero_sel;
     uint64_t lut_cfg_dirty_ms;
     bool     lut_resume_pending;
+    volatile bool lut_rearm_pending;
     uint8_t  lut_resume_retry_left;
     uint64_t last_lut_probe_ms;
     uint64_t last_lut_restore_ms;
@@ -504,11 +535,6 @@ typedef struct zvp_runtime {
 #endif
     bool shutter_sound_enabled;
     bool mini_widget_enabled;
-    /* 外部 USB-C 供电时原厂隐藏电池图标：插件在右上角状态浮窗补显电量%与充电状态 */
-    bool battery_external_power;
-    int  battery_src;        /* 0=电池供电, 1=USB数据口, 2=外部电源(PD) */
-    int  battery_percent;    /* 0..100，-1 表示未读到 */
-    int  battery_charge_state; /* 0=未知,1=掉电,2=稳定,3=慢充,4=快充（按电量变化率推断，非精确瓦数） */
     /* 状态浮窗温度段：由 zvp_temp.c 后台线程从内核 upm 读取换算（摄氏×10） */
     bool temp_display_enabled; /* 系统页开关，持久化于 prefs v18 temp_overlay_enabled */
     bool temp_valid;
@@ -519,6 +545,24 @@ typedef struct zvp_runtime {
 #if ZVP_ENABLE_RAW14_PATCH
     zvp_raw14_config_t raw14; /* RAW 位深六路开关（随 prefs 持久化） */
 #endif
+#if ZVP_ENABLE_AWB_PATCH
+    bool awb_opt_enabled;     /* 白平衡优化开关（默认关闭，随 prefs v18 持久化） */
+#endif
+#if ZVP_FEAT_REC_LOCK
+    zvp_rec_lock_ctx_t rec_lock;
+    uint32_t           handled_awb_lock_seq;
+#endif
+#if ZVP_FEAT_FILE_SHARE
+    zvp_share_ctx_t    share;
+#endif
+#if ZVP_FEAT_WIFI_SHELL
+    zvp_wifi_shell_ctx_t wifi_shell;
+#endif
+#if ZVP_FEAT_CRAW
+    zvp_craw_ctx_t craw;
+    zvp_usb_rec_ctx_t usb_rec;
+    zvp_usb_host_probe_t usb_host_probe;
+#endif
 #if ZVP_FEAT_SOUND
     uint64_t last_shutter_trig_ms;
     zvp_shutter_burst_tracker_t shutter_burst;
@@ -526,6 +570,8 @@ typedef struct zvp_runtime {
     volatile bool     power_off_seen;
     volatile uint32_t power_resume_seq;
     volatile uint64_t power_resume_ms;
+    /* 休眠/息屏唤醒静默窗口截止时刻：窗口内暂缓 viewUnified2 预览与快门音热重构等原生调用 (Issue #152) */
+    uint64_t wake_quiet_until_ms;
     uint32_t handled_power_resume_seq;
     uint32_t handled_audio_resume_seq;
     bool     sound_resume_armed;
@@ -569,6 +615,7 @@ void zvp_ui_show_safety_toast(zvp_ui_t *ui, const zvp_runtime_t *rt);
 #endif
 #if ZVP_FEAT_POSE_GUIDE
 void zvp_ui_pose_toggle(zvp_ui_t *ui, zvp_runtime_t *rt, const char *src);
+bool zvp_ui_pose_overlay_should_show(const zvp_ui_t *ui, const zvp_runtime_t *rt);
 #endif
 zvp_runtime_t *zvp_runtime_get(void);
 bool zvp_runtime_is_bypassed(void);

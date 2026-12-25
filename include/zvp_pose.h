@@ -132,13 +132,30 @@ _Static_assert(sizeof(zvp_pose_bundle_entry_t) == 48u, "zvp_pose_bundle_entry_t 
 /* ============================================================================
  * 2. 运行时配置、扫描结果与平台回调
  * ========================================================================== */
+#define ZVP_POSE_GRAVITY_DEBOUNCE_MS 300u  /* 重力切换稳定防抖 (ms) */
+#define ZVP_POSE_GRAVITY_POLL_MS     200u  /* 重力轮询周期 (ms) */
+#define ZVP_POSE_PARAM_FADE_MS       1800u /* 调参自动淡出 15% 保持时长 (ms) */
+#define ZVP_POSE_TOAST_MS            1200u /* 盲切姿势顶部极简胶囊显示时长 (ms) */
+
+typedef enum zvp_pose_rot_mode {
+    ZVP_POSE_ROT_AUTO = 0, /* 重力感应自动正向 (默认) */
+    ZVP_POSE_ROT_0    = 1, /* 手动锁定 0° */
+    ZVP_POSE_ROT_90   = 2, /* 手动锁定 90° */
+    ZVP_POSE_ROT_180  = 3, /* 手动锁定 180° */
+    ZVP_POSE_ROT_270  = 4, /* 手动锁定 270° */
+    ZVP_POSE_ROT_COUNT
+} zvp_pose_rot_mode_t;
+
 typedef struct zvp_pose_config {
-    uint8_t color;      /* zvp_pose_color_t */
-    uint8_t alpha;      /* zvp_pose_alpha_t */
-    uint8_t mirror;     /* 0/1 镜像 */
-    uint8_t portrait;   /* 0..3 顺时针旋转步进: 0=0°, 1=90°, 2=180°, 3=270° */
-    uint8_t outline;    /* 0/1 主轮廓 1px 柔和暗描边 (默认 1) */
-    uint8_t sel_idx;    /* 当前选中条目索引 (0..254) */
+    uint8_t color;         /* zvp_pose_color_t */
+    uint8_t alpha;         /* zvp_pose_alpha_t */
+    uint8_t mirror;        /* 0/1 镜像 */
+    uint8_t portrait;      /* 0..3 手动/渲染顺时针旋转步进: 0=0°, 1=90°, 2=180°, 3=270° */
+    uint8_t outline;       /* 0/1 主轮廓 1px 柔和暗描边 (默认 1) */
+    uint8_t sel_idx;       /* 当前选中条目索引 (0..254) */
+    uint8_t rot_mode;      /* zvp_pose_rot_mode_t (默认 ZVP_POSE_ROT_AUTO) */
+    uint8_t rocker_switch; /* 0/1 启用线稿时 W/T 拨杆临时顺序切姿 (默认 1) */
+    uint8_t param_fade;    /* 0/1 调相机参数时线稿自动淡出至 15% (默认 1) */
 } zvp_pose_config_t;
 
 typedef struct zvp_pose_item {
@@ -172,15 +189,16 @@ typedef struct zvp_pose_source {
 } zvp_pose_source_t;
 
 typedef struct zvp_pose_platform_ops {
-    int  (*scan_sd_poses)(zvp_pose_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);
-    int  (*read_sd_range)(const char *path, size_t offset, void *buf, size_t len, size_t *out_len);
-    bool (*is_dexp_active)(void);
-    bool (*is_movie_recording)(void);
-    void *(*alloc)(size_t size);
-    void  (*free)(void *ptr);
+    int     (*scan_sd_poses)(zvp_pose_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);
+    int     (*read_sd_range)(const char *path, size_t offset, void *buf, size_t len, size_t *out_len);
+    bool    (*is_dexp_active)(void);
+    bool    (*is_movie_recording)(void);
+    uint8_t (*read_orientation_exif)(void); /* 返回 EXIF 1/6/8，无效返回 0 */
+    void   *(*alloc)(size_t size);
+    void    (*free)(void *ptr);
     /* 释放 argb_buf 前必须先解绑 LVGL lv_image 数据源并隐藏叠加层，严防 UAF */
-    void  (*before_buf_free)(void);
-    void  (*log_msg)(const char *msg);
+    void    (*before_buf_free)(void);
+    void    (*log_msg)(const char *msg);
 } zvp_pose_platform_ops_t;
 
 typedef struct zvp_pose_ctx {
@@ -222,6 +240,19 @@ typedef struct zvp_pose_ctx {
     bool                    sd_scanned;
     bool                    movie_recording_cached;
     uint64_t                last_rec_poll_ms;
+
+    /* 重力感应自动正向旋转（300ms 稳定防抖 + 仰俯死区锁角） */
+    uint8_t                 gravity_exif;          /* 当前生效 EXIF 朝向 (1/6/8，默认 1) */
+    uint8_t                 gravity_cand_exif;     /* 候选新朝向 (0=无) */
+    uint64_t                gravity_cand_since_ms; /* 候选朝向首次观测时刻 */
+    uint64_t                last_ori_poll_ms;
+
+    /* 调参自动淡出 15%（1.8s 窗口，S1 半按立即恢复）与盲切 1.2s 顶部胶囊 */
+    bool                    param_faded;
+    uint64_t                param_fade_until_ms;
+    bool                    toast_visible;
+    uint64_t                toast_until_ms;
+
     char                    status_msg[96];
 } zvp_pose_ctx_t;
 
@@ -246,6 +277,7 @@ int  zvp_pose_load_bundle_bytes(zvp_pose_ctx_t *ctx, const char *label,
                                 const uint8_t *data, size_t len);
 
 int  zvp_pose_select_index(zvp_pose_ctx_t *ctx, uint16_t idx);
+int  zvp_pose_cycle_item(zvp_pose_ctx_t *ctx, int delta);   /* 选项A：顺序遍历当前包全部姿势与视角 */
 int  zvp_pose_cycle_pose(zvp_pose_ctx_t *ctx, int delta);   /* 按姿势套组切换（优先保持当前角度） */
 int  zvp_pose_cycle_angle(zvp_pose_ctx_t *ctx, int delta);  /* 在当前姿势套组内切换角度 */
 void zvp_pose_cycle_category(zvp_pose_ctx_t *ctx, int delta);
@@ -275,9 +307,25 @@ int  zvp_pose_cycle_color(zvp_pose_ctx_t *ctx, int delta);
 int  zvp_pose_cycle_alpha(zvp_pose_ctx_t *ctx, int delta);
 int  zvp_pose_toggle_mirror(zvp_pose_ctx_t *ctx);
 int  zvp_pose_toggle_portrait(zvp_pose_ctx_t *ctx);
-int  zvp_pose_cycle_rotation(zvp_pose_ctx_t *ctx, int delta);
+int  zvp_pose_cycle_rot_mode(zvp_pose_ctx_t *ctx, int delta);
+int  zvp_pose_toggle_rocker_switch(zvp_pose_ctx_t *ctx);
+int  zvp_pose_toggle_param_fade(zvp_pose_ctx_t *ctx);
 int  zvp_pose_toggle_outline(zvp_pose_ctx_t *ctx);
 bool zvp_pose_poll_movie_recording(zvp_pose_ctx_t *ctx, uint64_t now_ms);
+
+/* 纯计算：由 rot_mode + 硬件 EXIF 朝向(1/6/8) + item_flags(PORTRAIT_SRC) 计算有效 0..3 旋转步进 */
+uint8_t zvp_pose_effective_rotation(uint8_t rot_mode, uint8_t gravity_exif,
+                                    uint8_t item_flags, uint8_t manual_portrait);
+/* 注入一次重力朝向采样（带 300ms 稳定防抖与非法/死区值保持）；返回 true 表示发生实际旋转重绘 */
+bool zvp_pose_feed_orientation(zvp_pose_ctx_t *ctx, uint8_t exif_ori, uint64_t now_ms);
+/* 调参淡出 15% 控制（1.8s 续期 / S1 立即恢复）与 1.2s 盲切胶囊控制 */
+bool zvp_pose_notify_param_adjust(zvp_pose_ctx_t *ctx, uint64_t now_ms);
+bool zvp_pose_clear_param_fade(zvp_pose_ctx_t *ctx);
+void zvp_pose_show_toast(zvp_pose_ctx_t *ctx, uint64_t now_ms);
+/* 统一周期驱动：录像状态 + 重力朝向(200ms 轮询/300ms 防抖) + 1.8s 淡出到期 + 1.2s 胶囊到期 */
+bool zvp_pose_tick(zvp_pose_ctx_t *ctx, uint64_t now_ms);
+/* 计算调参淡出 15% 时的 LVGL image_opa（补偿 RGBA4444 4-bit 量化，各透明档均稳定落在 ~13-15%） */
+uint8_t zvp_pose_faded_image_opa(zvp_pose_alpha_t alpha);
 
 uint8_t  zvp_pose_alpha_byte(zvp_pose_alpha_t alpha);
 uint32_t zvp_pose_color_rgb(zvp_pose_color_t color);

@@ -11,12 +11,15 @@ option(ZVP_LANG_EN "构建英文版 UI 插件" OFF)
 option(ZVP_LANG_VI "Build the Vietnamese UI" OFF)
 option(ZVP_LANG_JA "Build the Japanese UI" OFF)
 option(ZVP_LANG_TH "Build the Thai UI" OFF)
+option(ZVP_LANG_ID "Build the Indonesian UI" OFF)
+option(ZVP_LANG_TW "Build the Traditional Chinese UI" OFF)
 option(ZVP_ENABLE_CAPTURE_PROBE "启用静态拍照逆向测绘探针 LD_PRELOAD 钩子" OFF)
 option(ZVP_ENABLE_RAW14_PATCH "启用 RAW 位深运行期补丁（机械/静音 × 单拍/连拍/包围，仅修改 av-cam RAM）" ON)
+option(ZVP_ENABLE_AWB_PATCH "启用白平衡优化运行期补丁（AWB 氛围/白色优先参数，仅修改 av-cam RAM）" ON)
 
 # 构建预设：
 #   FULL   - 完整版（默认，全部功能开启；单独传入 -DZVP_FEAT_XXX=OFF 仍生效）
-#   LITE   - 精简版（仅保留必选底座 + 滤镜(V2+V1双包/左滑抽屉/不碰Fn) + 屏幕校色 + 原厂菜单/Fn全触控）
+#   LITE   - 精简版（仅保留必选底座 + 滤镜(V2+V1双包/左滑抽屉/Fn默认透传可在操控页开启长按呼出滤镜) + 屏幕校色 + 原厂菜单/Fn全触控）
 #   CUSTOM - 自定义裁剪（按各项 ZVP_FEAT_* 布尔选项自由组合，自动校验模块依赖）
 set(ZVP_PROFILE "FULL" CACHE STRING "构建预设: FULL / LITE / CUSTOM")
 set_property(CACHE ZVP_PROFILE PROPERTY STRINGS FULL LITE CUSTOM)
@@ -43,11 +46,15 @@ option(ZVP_FEAT_POSE_GUIDE "启用人像姿势线稿引导模块" ON)
 option(ZVP_FEAT_SOUND "启用自定义快门音与左上角迷你浮窗" ON)
 option(ZVP_FEAT_ZOOM_LEVER "启用变焦拨杆 W/T 重映射与虚拟模式拨盘" ON)
 option(ZVP_FEAT_WIFI5G "启用中国区 5GHz Wi-Fi 解锁模块" ON)
+option(ZVP_FEAT_FILE_SHARE "启用无线文件共享模块 (HTTP 扫码相册 / LocalSend / FTP 推图)" ON)
 option(ZVP_FEAT_VIDEO_META "启用录像元数据 Sidecar JSON 输出 (依赖 ZVP_FEAT_ZOOM_LEVER)" ON)
 option(ZVP_FEAT_FILTER_LOG "启用拍照滤镜记录模块 (记录 DSC 文件名与滤镜映射)" ON)
+option(ZVP_FEAT_REC_LOCK "启用录像自动锁定 AWB/AE 与手动 AWB 锁定模块" ON)
+option(ZVP_FEAT_CRAW "启用 2K/HD 30P 硬件 cRAW 与 USB 外录模块" OFF)
+option(ZVP_FEAT_WIFI_SHELL "启用 Wi-Fi Debug Shell 无线调试服务 (TCP 9023)" OFF)
 
 set(ZVP_LANG_COUNT 0)
-foreach(_l IN ITEMS ZVP_LANG_EN ZVP_LANG_VI ZVP_LANG_JA ZVP_LANG_TH)
+foreach(_l IN ITEMS ZVP_LANG_EN ZVP_LANG_VI ZVP_LANG_JA ZVP_LANG_TH ZVP_LANG_ID ZVP_LANG_TW)
     if(${_l})
         math(EXPR ZVP_LANG_COUNT "${ZVP_LANG_COUNT} + 1")
     endif()
@@ -76,12 +83,16 @@ set(ZVP_ALL_FEATURES
     SOUND
     ZOOM_LEVER
     WIFI5G
+    FILE_SHARE
     VIDEO_META
     FILTER_LOG
+    REC_LOCK
+    CRAW
+    WIFI_SHELL
 )
 
 if(ZVP_PROFILE_UPPER STREQUAL "LITE")
-    # 精简版锁定规格：底座 + 滤镜(V2+V1双包、仅左滑抽屉、不碰 Fn 物理键) + 屏幕校色 + 原厂菜单/Fn触控
+    # 精简版锁定规格：底座 + 滤镜(V2+V1双包、左滑抽屉、Fn 默认透传并支持操控页开启长按呼出滤镜) + 屏幕校色 + 原厂菜单/Fn触控
     foreach(_f IN LISTS ZVP_ALL_FEATURES)
         set(ZVP_EFF_FEAT_${_f} OFF)
     endforeach()
@@ -90,6 +101,7 @@ if(ZVP_PROFILE_UPPER STREQUAL "LITE")
     set(ZVP_EFF_FEAT_COLOR_CAL ON)
     set(ZVP_EFF_FEAT_NATIVE_TOUCH ON)
     set(ZVP_EFF_RAW14_PATCH OFF)
+    set(ZVP_EFF_AWB_PATCH OFF)
 else()
     foreach(_f IN LISTS ZVP_ALL_FEATURES)
         if(ZVP_FEAT_${_f})
@@ -99,6 +111,7 @@ else()
         endif()
     endforeach()
     set(ZVP_EFF_RAW14_PATCH ${ZVP_ENABLE_RAW14_PATCH})
+    set(ZVP_EFF_AWB_PATCH ${ZVP_ENABLE_AWB_PATCH})
 endif()
 
 # 自动模块依赖收敛（防止无效组合导致编译/链接失败）
@@ -242,6 +255,9 @@ set(ZVP_LOGIC_SOURCES
 if(ZVP_EFF_FEAT_WIFI5G)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_wifi5g.c)
 endif()
+if(ZVP_EFF_FEAT_FILE_SHARE)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_share.c)
+endif()
 if(ZVP_EFF_FEAT_SOUND)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_sound.c)
 endif()
@@ -284,6 +300,19 @@ endif()
 if(ZVP_EFF_FEAT_FILTER_LOG)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_filter_log.c)
 endif()
+if(ZVP_EFF_FEAT_REC_LOCK)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_rec_lock.c)
+endif()
+if(ZVP_EFF_FEAT_CRAW)
+    list(APPEND ZVP_LOGIC_SOURCES
+        src/zvp_craw.c
+        src/zvp_usb_rec.c
+        src/zvp_usb_host_probe.c
+    )
+endif()
+if(ZVP_EFF_FEAT_WIFI_SHELL)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_wifi_shell.c)
+endif()
 if(ZVP_TJPGD_SOURCES)
     list(APPEND ZVP_LOGIC_SOURCES ${ZVP_TJPGD_SOURCES})
 endif()
@@ -294,6 +323,11 @@ endif()
 set(ZVP_RAW14_PATCH_SOURCES "")
 if(ZVP_EFF_RAW14_PATCH)
     set(ZVP_RAW14_PATCH_SOURCES src/zvp_raw14_patch.c)
+endif()
+
+set(ZVP_AWB_PATCH_SOURCES "")
+if(ZVP_EFF_AWB_PATCH)
+    set(ZVP_AWB_PATCH_SOURCES src/zvp_awb_patch.c)
 endif()
 
 # Virtual mode dial: pure state machine, layout and stock-model driver (host-testable)
@@ -369,7 +403,10 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         set(ZVP_FONT_LANG ja)
     elseif(ZVP_LANG_TH)
         set(ZVP_FONT_LANG th)
-    elseif(ZVP_LANG_EN)
+    elseif(ZVP_LANG_TW)
+        set(ZVP_FONT_LANG tw)
+    elseif(ZVP_LANG_ID OR ZVP_LANG_EN)
+        # Bahasa Indonesia uses pure ASCII Latin letters and reuses the compact EN subset font.
         set(ZVP_FONT_LANG en)
     else()
         set(ZVP_FONT_LANG zh)
@@ -403,10 +440,10 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_EFF_FEAT_COLOR_CAL OR ZVP_EFF_FEAT_ASPECT OR ZVP_EFF_FEAT_POSE_GUIDE OR ZVP_EFF_FEAT_PALETTE OR ZVP_EFF_FEAT_PB_FOCUS)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_color_cal.c)
     endif()
-    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER OR ZVP_EFF_FEAT_VIDEO_META OR ZVP_EFF_FEAT_FILTER_LOG OR ZVP_EFF_RAW14_PATCH)
+    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER OR ZVP_EFF_FEAT_VIDEO_META OR ZVP_EFF_FEAT_FILTER_LOG OR ZVP_EFF_FEAT_REC_LOCK OR ZVP_EFF_RAW14_PATCH OR ZVP_EFF_AWB_PATCH)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_hires.c)
     endif()
-    if(ZVP_EFF_FEAT_FOCUS_BRACKET OR ZVP_EFF_FEAT_FILM_BRACKET OR ZVP_EFF_FEAT_DOUBLE_EXP OR ZVP_EFF_FEAT_SOUND)
+    if(ZVP_EFF_FEAT_FOCUS_BRACKET OR ZVP_EFF_FEAT_FILM_BRACKET OR ZVP_EFF_FEAT_DOUBLE_EXP OR ZVP_EFF_FEAT_SOUND OR ZVP_EFF_FEAT_FILE_SHARE)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_sound.c)
     endif()
     if(ZVP_EFF_FEAT_ASPECT)
@@ -436,6 +473,15 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_EFF_FEAT_POSE_GUIDE)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_pose.c)
     endif()
+    if(ZVP_EFF_FEAT_FILE_SHARE)
+        list(APPEND ZVP_UI_FEATURE_SOURCES
+            src/zvp_share_http.c
+            src/zvp_share_localsend.c
+            src/zvp_share_ftp.c
+            src/zvp_share_plat.c
+            src/ui/page_share.c
+        )
+    endif()
 
     add_library(zve10plugin SHARED
         ${ZVP_LOGIC_SOURCES}
@@ -458,6 +504,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/zvp_fopen_hook.c
         src/zvp_capture_probe.c
         ${ZVP_RAW14_PATCH_SOURCES}
+        ${ZVP_AWB_PATCH_SOURCES}
         src/zvp_modules.c
         src/zvp_video_meta.c
         src/zvp_temp.c
@@ -472,6 +519,10 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         target_compile_definitions(zve10plugin PRIVATE ZVP_LANG_JA=1)
     elseif(ZVP_LANG_TH)
         target_compile_definitions(zve10plugin PRIVATE ZVP_LANG_TH=1)
+    elseif(ZVP_LANG_ID)
+        target_compile_definitions(zve10plugin PRIVATE ZVP_LANG_ID=1)
+    elseif(ZVP_LANG_TW)
+        target_compile_definitions(zve10plugin PRIVATE ZVP_LANG_TW=1)
     elseif(ZVP_LANG_EN)
         target_compile_definitions(zve10plugin PRIVATE ZVP_LANG_EN=1)
     endif()
@@ -482,6 +533,11 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_RAW14_PATCH=1)
     else()
         target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_RAW14_PATCH=0)
+    endif()
+    if(ZVP_EFF_AWB_PATCH)
+        target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_AWB_PATCH=1)
+    else()
+        target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_AWB_PATCH=0)
     endif()
 
     target_include_directories(zve10plugin PRIVATE
@@ -580,6 +636,8 @@ if(ZVP_BUILD_HOST_TESTS)
     add_executable(test_zvp_logic
         tests/test_zvp_logic.c
         ${ZVP_LOGIC_SOURCES}
+        ${ZVP_RAW14_PATCH_SOURCES}
+        ${ZVP_AWB_PATCH_SOURCES}
     )
     target_include_directories(test_zvp_logic PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -587,12 +645,22 @@ if(ZVP_BUILD_HOST_TESTS)
         ${ZVP_TJPGD_GEN_DIR}
         ${ZVP_LODEPNG_GEN_DIR}
     )
-    target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS})
+    if(ZVP_EFF_RAW14_PATCH)
+        set(ZVP_HOST_RAW14_DEF "ZVP_ENABLE_RAW14_PATCH=1")
+    else()
+        set(ZVP_HOST_RAW14_DEF "ZVP_ENABLE_RAW14_PATCH=0")
+    endif()
+    if(ZVP_EFF_AWB_PATCH)
+        set(ZVP_HOST_AWB_DEF "ZVP_ENABLE_AWB_PATCH=1")
+    else()
+        set(ZVP_HOST_AWB_DEF "ZVP_ENABLE_AWB_PATCH=0")
+    endif()
+    target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS} ${ZVP_HOST_RAW14_DEF} ${ZVP_HOST_AWB_DEF})
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(test_zvp_logic PRIVATE m pthread)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)
 
-    foreach(lang IN ITEMS en vi ja th)
+    foreach(lang IN ITEMS en vi ja th id tw)
         string(TOUPPER "${lang}" lang_upper)
         add_executable(test_zvp_${lang}_smoke
             tests/test_zvp_locale_smoke.c

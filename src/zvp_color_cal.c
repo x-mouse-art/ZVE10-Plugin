@@ -33,16 +33,16 @@ typedef struct zvp_cal_bright_label_info {
 } zvp_cal_bright_label_info_t;
 
 static const zvp_cal_bright_label_info_t s_bright_labels[ZVP_CAL_BRIGHT_COUNT] = {
-    { ZVP_TR("亮度 -2",  "Bright -2", "Sáng -2", "明るさ -2", "สว่าง -2"), "-2" },
-    { ZVP_TR("亮度 -1",  "Bright -1", "Sáng -1", "明るさ -1", "สว่าง -1"), "-1" },
-    { ZVP_TR("标准  0",  "Std   0", "Chuẩn 0", "標準   0", "ปกติ  0"),   "0" },
-    { ZVP_TR("亮度 +1",  "Bright +1", "Sáng +1", "明るさ +1", "สว่าง +1"), "+1" },
-    { ZVP_TR("亮度 +2",  "Bright +2", "Sáng +2", "明るさ +2", "สว่าง +2"), "+2" },
-    { ZVP_TR("晴朗天气", "Sunny Wx", "Ngoài nắng", "屋外晴天", "กลางแดด"),  ZVP_TR("晴天", "Sunny", "Nắng", "晴天", "แดดจ้า") },
+    { ZVP_TR("亮度 -2",  "Bright -2", "Sáng -2", "明るさ -2", "สว่าง -2", "Cerah -2", "亮度 -2"), "-2" },
+    { ZVP_TR("亮度 -1",  "Bright -1", "Sáng -1", "明るさ -1", "สว่าง -1", "Cerah -1", "亮度 -1"), "-1" },
+    { ZVP_TR("标准  0",  "Std   0", "Chuẩn 0", "標準   0", "ปกติ  0", "Std   0", "標準  0"),   "0" },
+    { ZVP_TR("亮度 +1",  "Bright +1", "Sáng +1", "明るさ +1", "สว่าง +1", "Cerah +1", "亮度 +1"), "+1" },
+    { ZVP_TR("亮度 +2",  "Bright +2", "Sáng +2", "明るさ +2", "สว่าง +2", "Cerah +2", "亮度 +2"), "+2" },
+    { ZVP_TR("晴朗天气", "Sunny Wx", "Ngoài nắng", "屋外晴天", "กลางแดด", "Cuaca Cerah", "晴朗天氣"),  ZVP_TR("晴天", "Sunny", "Nắng", "晴天", "แดดจ้า", "Cerah", "晴天") },
 };
 
 static const zvp_cal_bright_label_info_t s_monitor_labels[ZVP_CAL_MON_COUNT] = {
-    { ZVP_TR("关闭",        "OFF",        "Tắt", "切", "ปิด"),       ZVP_TR("关闭",    "OFF",      "Tắt", "切", "ปิด") },
+    { ZVP_TR("关闭",        "OFF",        "Tắt", "切", "ปิด", "OFF", "關閉"),       ZVP_TR("关闭",    "OFF",      "Tắt", "切", "ปิด", "OFF", "關閉") },
     { "S-Log3.Cine",        "SL3.Cine" },
     { "S-Log3",             "SL3" },
     { "S-Log2",             "SL2" },
@@ -72,12 +72,12 @@ static bool cal_is_active_vph(const zvp_color_cal_ctx_t *ctx)
 }
 
 static const zvp_cal_preset_info_t s_cal_presets[ZVP_CAL_PRESET_COUNT] = {
-    { ZVP_TR("自定义调节", "Custom Adjust", "Tự chỉnh", "カスタム調整", "ปรับกำหนดเอง"),     ZVP_TR("自定义", "Custom", "Tùy chỉnh", "カスタム", "กำหนดเอง"),   { {   0,   0,   0,   0,   0,   0,   0,   0 } } },
-    { ZVP_TR("D65 标准中性", "D65 Standard", "Chuẩn D65", "D65 標準ニュートラル", "มาตรฐาน D65"),    ZVP_TR("D65标准", "D65 Std", "D65", "D65標準", "D65"), { {   6,   2,   0,   2,   0,   0,   0,   0 } } },
-    { ZVP_TR("苹果 P3 倾向", "Apple P3 Tone", "Tông Apple P3", "Apple P3 トーン", "โทน Apple P3"),   ZVP_TR("苹果风", "Apple P3", "Apple P3", "Apple P3", "Apple P3"), { {  10,   3,   5,   4,   4,   0,   0,   0 } } },
-    { ZVP_TR("清晰冷白监看", "Crisp Cool White", "Trắng lạnh", "クリア寒色ホワイト", "ขาวเย็นคมชัด"),ZVP_TR("冷白", "Cool", "Lạnh", "寒色白", "ขาวเย็น"),       { {  -8,   0,   4,   6,   2,   0,   0,   0 } } },
-    { ZVP_TR("户外高反差", "Outdoor Hi-Con", "Tương phản cao ngoài trời", "屋外ハイコントラスト", "คอนทราสต์สูงกลางแจ้ง"),    ZVP_TR("高对比", "Hi-Con", "T.phản cao", "高コント", "คอนสูง"),   { {   2,   0,   6,  12,   5,   0,   0,   0 } } },
-    { ZVP_TR("低饱和灰度向", "Low-Sat Neutral", "Trung tính ít bão hòa", "低彩度ニュートラル", "สีอิ่มต่ำเป็นกลาง"), ZVP_TR("低饱和", "Low-Sat", "Ít bão hòa", "低彩度", "สีอิ่มต่ำ"),  { {   0,   0, -14,   2,   0,   0,   0,   0 } } },
+    { ZVP_TR("自定义调节", "Custom Adjust", "Tự chỉnh", "カスタム調整", "ปรับกำหนดเอง", "Atur Kustom", "自訂調節"),     ZVP_TR("自定义", "Custom", "Tùy chỉnh", "カスタム", "กำหนดเอง", "Kustom", "自訂"),   ZVP_CAL_PRESET_BRIGHT_KEEP, { {   0,   0,   0,   0,   0,   0,   0,   0 } } },
+    { ZVP_TR("D65 标准中性", "D65 Standard", "Chuẩn D65", "D65 標準ニュートラル", "มาตรฐาน D65", "Standar D65", "D65 標準中性"),    ZVP_TR("D65标准", "D65 Std", "D65", "D65標準", "D65", "D65 Std", "D65標準"), ZVP_CAL_PRESET_BRIGHT_KEEP, { {   6,   2,   0,   2,   0,   0,   0,   0 } } },
+    { ZVP_TR("@老陈", "@LaoChen", "@LaoChen", "@LaoChen", "@LaoChen", "@LaoChen", "@老陳"),   ZVP_TR("@老陈", "@LaoChen", "@LaoChen", "@LaoChen", "@LaoChen", "@LaoChen", "@老陳"), ZVP_CAL_BRIGHT_P1, { {  -1,  -3,  -3,  -2, -15,   0,   1,   0 } } },
+    { ZVP_TR("清晰冷白监看", "Crisp Cool White", "Trắng lạnh", "クリア寒色ホワイト", "ขาวเย็นคมชัด", "Putih Sejuk", "清晰冷白監看"),ZVP_TR("冷白", "Cool", "Lạnh", "寒色白", "ขาวเย็น", "Sejuk", "冷白"),       ZVP_CAL_PRESET_BRIGHT_KEEP, { {  -8,   0,   4,   6,   2,   0,   0,   0 } } },
+    { ZVP_TR("户外高反差", "Outdoor Hi-Con", "Tương phản cao ngoài trời", "屋外ハイコントラスト", "คอนทราสต์สูงกลางแจ้ง", "Kontras Tinggi", "戶外高反差"),    ZVP_TR("高对比", "Hi-Con", "T.phản cao", "高コント", "คอนสูง", "Kon-Tinggi", "高對比"),   ZVP_CAL_PRESET_BRIGHT_KEEP, { {   2,   0,   6,  12,   5,   0,   0,   0 } } },
+    { ZVP_TR("低饱和灰度向", "Low-Sat Neutral", "Trung tính ít bão hòa", "低彩度ニュートラル", "สีอิ่มต่ำเป็นกลาง", "Netral Rendah Sat", "低飽和灰度向"), ZVP_TR("低饱和", "Low-Sat", "Ít bão hòa", "低彩度", "สีอิ่มต่ำ", "Sat-Rendah", "低飽和"),  ZVP_CAL_PRESET_BRIGHT_KEEP, { {   0,   0, -14,   2,   0,   0,   0,   0 } } },
 };
 
 uint32_t zvp_cal_crc32(const void *data, size_t len)
@@ -355,6 +355,17 @@ static double sample_base_lut_linear(const uint16_t lut_pts[ZVP_CAL_LUT_POINTS],
     return clamp01(y0 + frac * (y1 - y0));
 }
 
+/* The monitor picture keeps the v1.0.7 mapping: LUT position u goes straight into the curve. With the
+ * +64 panel scale of #119 the restored black was lifted on the camera (ZV-E10 FW 2.02, HLG3, 20.12.2026);
+ * false color keeps that scale. S-Log3 decodes 64 + 876 x since #119, so u is converted back to c = 1023 u. */
+static double monitor_picture(uint8_t mode, double u)
+{
+    if (mode == ZVP_CAL_MON_SLOG3 || mode == ZVP_CAL_MON_SLOG3_CINE) {
+        u = (1023.0 * u - 64.0) / 876.0;
+    }
+    return eval_monitor_1d(mode, u);
+}
+
 /* The VPH matrix/LUT stage sees the 10-bit video code in an 11-bit domain, shifted by +64: LUT position
  * u = (code + 64) / 2047, so video black (64) sits at 128 (point 2) and video white (940) at 1004 (0.49).
  * Measured on a ZV-E10 (FW 2.02), 18.12.2026: the 15 % band edge fell between recorded codes 231 and 291,
@@ -365,11 +376,6 @@ static double sample_base_lut_linear(const uint16_t lut_pts[ZVP_CAL_LUT_POINTS],
 static double lut_pos_to_signal(double u)
 {
     return clamp01((u * 2047.0 - ZVP_PANEL_BLACK) / 876.0);
-}
-
-static double signal_to_lut_pos(double s)
-{
-    return (ZVP_PANEL_BLACK + 876.0 * clamp01(s)) / 2047.0;
 }
 
 static void get_monitor_gamut_matrix(uint8_t mode, double out_m[3][3])
@@ -483,8 +489,8 @@ void zvp_cal_build_payload_ex(const zvp_cal_hw_payload_t *factory_base,
         for (uint32_t hw_ch = 0u; hw_ch < 3u; hw_ch++) {
             for (uint32_t i = 0u; i < ZVP_CAL_LUT_POINTS; i++) {
                 double u = (double)i / (double)(ZVP_CAL_LUT_POINTS - 1u);
-                if (mon_active && i > 0u) { /* point 0 is below video black and stays factory */
-                    u = signal_to_lut_pos(eval_monitor_1d(monitor_lut, lut_pos_to_signal(u)));
+                if (mon_active) {
+                    u = monitor_picture(monitor_lut, u);
                 }
                 double x = sample_base_lut_linear(base.lut_ch[hw_ch], u);
                 double y = x;
@@ -614,6 +620,9 @@ void zvp_cal_falsecolor_defaults(zvp_cal_falsecolor_cfg_t *out_cfg)
      * would mark S-Log3 highlights 2-3 stops below clipping */
     out_cfg->near_clip = 97.0;
     out_cfg->clip = 99.0;
+    out_cfg->skin = 0.0;
+    out_cfg->skin_tol_stops = 1.0 / 3.0;
+    out_cfg->skin_hot = 0.0;
 }
 
 static char fc_ascii_lower(char c)
@@ -718,7 +727,10 @@ int zvp_cal_falsecolor_parse(const char *text, zvp_cal_falsecolor_cfg_t *inout_c
         bool is_skin_hi = fc_key_eq(key, klen, "skin_high");
         bool is_near = fc_key_eq(key, klen, "near_clip");
         bool is_clip = fc_key_eq(key, klen, "clip");
-        if (!(is_below || is_black || is_skin_lo || is_skin_hi || is_near || is_clip)) {
+        bool is_skin = fc_key_eq(key, klen, "skin");
+        bool is_tol = fc_key_eq(key, klen, "skin_tol_stops");
+        bool is_hot = fc_key_eq(key, klen, "skin_hot");
+        if (!(is_below || is_black || is_skin_lo || is_skin_hi || is_near || is_clip || is_skin || is_tol || is_hot)) {
             continue;
         }
         double val = 0.0;
@@ -730,15 +742,55 @@ int zvp_cal_falsecolor_parse(const char *text, zvp_cal_falsecolor_cfg_t *inout_c
         else if (is_skin_lo) cfg.skin_low = val;
         else if (is_skin_hi) cfg.skin_high = val;
         else if (is_near) cfg.near_clip = val;
+        else if (is_skin) cfg.skin = val;
+        else if (is_tol) cfg.skin_tol_stops = val;
+        else if (is_hot) cfg.skin_hot = val;
         else cfg.clip = val;
     }
-    if (!(cfg.below_black <= cfg.black && cfg.black <= cfg.skin_low &&
-          cfg.skin_low <= cfg.skin_high && cfg.skin_high <= cfg.near_clip &&
-          cfg.near_clip <= cfg.clip)) {
+    bool skin_ok = (cfg.skin > 0.0)
+        ? (cfg.black <= cfg.skin && cfg.skin <= cfg.near_clip && cfg.skin_tol_stops > 0.0 && cfg.skin_tol_stops <= 3.0)
+        : (cfg.black <= cfg.skin_low && cfg.skin_low <= cfg.skin_high && cfg.skin_high <= cfg.near_clip);
+    bool hot_ok = cfg.skin_hot == 0.0 || (cfg.skin > 0.0 && cfg.skin_hot > cfg.skin_tol_stops && cfg.skin_hot <= 3.0);
+    if (!(cfg.below_black <= cfg.black && skin_ok && hot_ok && cfg.near_clip <= cfg.clip)) {
         return -EINVAL;
     }
     *inout_cfg = cfg;
     return 0;
+}
+
+/* Scene-linear light for a monitor curve input code, for skin +/- stops. Modes without a log model
+ * (Cine, ITU709) use a 2.2 display gamma as the approximation. / 档位换算用的场景线性光 */
+static double fc_scene_linear(uint8_t mode, double x)
+{
+    switch (mode) {
+    case ZVP_CAL_MON_SLOG3_CINE:
+    case ZVP_CAL_MON_SLOG3:
+        return monitor_slog3_linear(x);
+    case ZVP_CAL_MON_SLOG2:
+        return monitor_slog2_linear(x);
+    case ZVP_CAL_MON_HLG:
+        return monitor_hlg_linear(x);
+    default:
+        return zvp_cal_pow(clamp01(x), 2.2);
+    }
+}
+
+static double fc_ire_of_code(bool mon_active, uint8_t mode, double mon_white, double u)
+{
+    double restored = clamp01(mon_active ? eval_monitor_1d(mode, u) : u);
+    return clamp01(restored / mon_white) * 100.0;
+}
+
+/* Input code where f(code) reaches target; f is monotonic rising in all monitor modes. / 二分求码值 */
+static double fc_code_where(bool by_ire, bool mon_active, uint8_t mode, double mon_white, double target)
+{
+    double lo = 0.0, hi = 1.0;
+    for (int it = 0; it < 40; ++it) {
+        double mid = 0.5 * (lo + hi);
+        double v = by_ire ? fc_ire_of_code(mon_active, mode, mon_white, mid) : fc_scene_linear(mode, mid);
+        if (v < target) lo = mid; else hi = mid;
+    }
+    return 0.5 * (lo + hi);
 }
 
 void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
@@ -766,8 +818,11 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
     }
 
     static const uint32_t k_hw_map[3] = { ZVP_CAL_HW_CH_R, ZVP_CAL_HW_CH_G, ZVP_CAL_HW_CH_B };
-    /* Rec.709 亮度权重：Q2.9 取整为 109/366/37，和严格等于 512（灰轴无偏色） */
-    static const double k_luma_w[3] = { 0.2126, 0.7152, 0.0722 };
+    /* Rec.709 亮度权重：Q2.9 取整为 109/366/37，和严格等于 512（灰轴无偏色）
+     * HLG is BT.2020: weights 0.2627/0.6780/0.0593 (Q2.9 135/347/30, sum 512) / HLG 用 BT.2020 亮度权重 */
+    static const double k_luma_709[3] = { 0.2126, 0.7152, 0.0722 };
+    static const double k_luma_2020[3] = { 0.2627, 0.6780, 0.0593 };
+    const double *k_luma_w = (monitor_lut == ZVP_CAL_MON_HLG) ? k_luma_2020 : k_luma_709;
 
     /* MatrixA 三行均为亮度权重 → R'=G'=B'=Y（输入信号码值的加权亮度） */
     for (uint32_t r = 0u; r < 3u; ++r) {
@@ -780,6 +835,7 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
     static const double k_c_blue[3]   = { 0.00, 0.00, 1.00 };
     static const double k_c_green[3]  = { 0.00, 1.00, 0.00 };
     static const double k_c_yellow[3] = { 1.00, 1.00, 0.00 };
+    static const double k_c_orange[3] = { 1.00, 0.50, 0.00 };
     static const double k_c_red[3]    = { 1.00, 0.00, 0.00 };
 
     bool mon_active = (monitor_lut > ZVP_CAL_MON_OFF && monitor_lut < ZVP_CAL_MON_COUNT);
@@ -789,6 +845,19 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
         mon_white = clamp01(eval_monitor_1d(monitor_lut, 1.0));
         if (mon_white < 0.05) {
             mon_white = 1.0;
+        }
+    }
+    double skin_low = fc->skin_low, skin_high = fc->skin_high;
+    double skin_hot = 101.0; /* off: above any IRE / 关闭 */
+    if (fc->skin > 0.0) {
+        /* skin +/- tol stops of scene light, back through the same curve / 肤色 ± 档位，经同一曲线换回 IRE */
+        double l = fc_scene_linear(monitor_lut, fc_code_where(true, mon_active, monitor_lut, mon_white, fc->skin));
+        double f = zvp_cal_pow(2.0, fc->skin_tol_stops);
+        skin_low = fc_ire_of_code(mon_active, monitor_lut, mon_white, fc_code_where(false, mon_active, monitor_lut, mon_white, l / f));
+        skin_high = fc_ire_of_code(mon_active, monitor_lut, mon_white, fc_code_where(false, mon_active, monitor_lut, mon_white, l * f));
+        if (fc->skin_hot > 0.0) {
+            skin_hot = fc_ire_of_code(mon_active, monitor_lut, mon_white,
+                                      fc_code_where(false, mon_active, monitor_lut, mon_white, l * zvp_cal_pow(2.0, fc->skin_hot)));
         }
     }
     for (uint32_t i = 0u; i < ZVP_CAL_LUT_POINTS; ++i) {
@@ -804,8 +873,10 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
             col = k_c_purple;
         } else if (ire < fc->black) {
             col = k_c_blue;
-        } else if (ire >= fc->skin_low && ire < fc->skin_high) {
+        } else if (ire >= skin_low && ire < skin_high) {
             col = k_c_green;
+        } else if (ire >= skin_hot && ire < fc->near_clip) {
+            col = k_c_orange;
         } else if (ire >= fc->near_clip && ire < fc->clip) {
             col = k_c_yellow;
         } else if (ire >= fc->clip) {
@@ -813,7 +884,7 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
         }
         for (uint32_t ch = 0u; ch < 3u; ++ch) {
             /* 色带之外显示正常监看画面的灰度 / between the bands: the normal monitor picture in grey */
-            double rgb = col ? col[ch] : ((mon_active && i > 0u) ? signal_to_lut_pos(restored) : u);
+            double rgb = col ? col[ch] : (mon_active ? monitor_picture(monitor_lut, u) : u);
             double y = sample_base_lut_linear(base.lut_ch[k_hw_map[ch]], rgb);
             int32_t q = cal_round_i32(clamp01(y) * (double)ZVP_CAL_LUT_MAX_VAL);
             if (q < 0) q = 0;
@@ -863,12 +934,14 @@ static int load_falsecolor_cfg(zvp_color_cal_ctx_t *ctx)
             have = true;
         }
     }
+    ctx->fc_cfg_bad = false;
     if (!have) {
         ctx->fc_cfg = cfg;
         return -ENOENT;
     }
     buf[got] = '\0';
     if (zvp_cal_falsecolor_parse(buf, &cfg) != 0) {
+        ctx->fc_cfg_bad = true;
         return -EINVAL; /* 解析失败保留原配置 */
     }
     ctx->fc_cfg = cfg;
@@ -1130,7 +1203,7 @@ void zvp_color_cal_init(zvp_color_cal_ctx_t *ctx, const zvp_color_cal_platform_o
     reset_all_profiles(ctx);
     ctx->initialized = true;
     snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
-             ZVP_TR("未开启 · 使用出厂面板校准", "OFF · Factory panel cal", "Tắt · Màu LCD gốc", "切 · 工場出荷液晶キャリブ", "ปิด · ใช้สีจอโรงงาน"));
+             ZVP_TR("未开启 · 使用出厂面板校准", "OFF · Factory panel cal", "Tắt · Màu LCD gốc", "切 · 工場出荷液晶キャリブ", "ปิด · ใช้สีจอโรงงาน", "OFF · Kalibrasi pabrik", "未開啟 · 使用出廠面板校準"));
 }
 
 int zvp_color_cal_capture_factory(zvp_color_cal_ctx_t *ctx)
@@ -1180,7 +1253,7 @@ static int apply_internal_ex(zvp_color_cal_ctx_t *ctx, bool sync_sources, uint64
         if (crc != 0) {
             ctx->last_apply_rc = crc;
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("读取原厂 Slot0 失败 (%d)", "Read Slot0 failed (%d)", "Lỗi đọc ô 0 (%d)", "Slot0 読込失敗 (%d)", "อ่าน Slot0 พลาด (%d)"), crc);
+                     ZVP_TR("读取原厂 Slot0 失败 (%d)", "Read Slot0 failed (%d)", "Lỗi đọc ô 0 (%d)", "Slot0 読込失敗 (%d)", "อ่าน Slot0 พลาด (%d)", "Gagal baca Slot0 (%d)", "讀取原廠 Slot0 失敗 (%d)"), crc);
             return crc;
         }
     } else if (!ctx->src_probed) {
@@ -1219,33 +1292,34 @@ static int apply_internal_ex(zvp_color_cal_ctx_t *ctx, bool sync_sources, uint64
         const char *blbl = zvp_cal_bright_label(ctx->active_bright, true);
         if (!ctx->enabled && !mon_on) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("已关闭 [%s] · 还原出厂校色", "OFF [%s] · Factory cal", "Tắt [%s] · Màu gốc", "切 [%s] · 工場出荷状態へ復元", "ปิด [%s] · คืนค่าโรงงาน"), blbl);
+                     ZVP_TR("已关闭 [%s] · 还原出厂校色", "OFF [%s] · Factory cal", "Tắt [%s] · Màu gốc", "切 [%s] · 工場出荷状態へ復元", "ปิด [%s] · คืนค่าโรงงาน", "OFF [%s] · Kal pabrik", "已關閉 [%s] · 還原出廠校色"), blbl);
         } else if (ctx->compare_original) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("对比原色 [%s] · 出厂/Log原貌", "Compare [%s] · Stock", "So sánh [%s] · Màu gốc", "原色比較 [%s] · 純正表示", "เทียบสีเดิม [%s] · เดิม"), blbl);
+                     ZVP_TR("对比原色 [%s] · 出厂/Log原貌", "Compare [%s] · Stock", "So sánh [%s] · Màu gốc", "原色比較 [%s] · 純正表示", "เทียบสีเดิม [%s] · เดิม", "Banding [%s] · Asli", "對比原色 [%s] · 出廠/Log原貌"), blbl);
         } else if (ctx->false_color) {
             const char *rlbl = (ctx->monitor_lut > ZVP_CAL_MON_OFF && ctx->monitor_lut < ZVP_CAL_MON_COUNT)
                                    ? zvp_cal_monitor_label(ctx->monitor_lut, true) : "OFF";
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("仅监看 伪色 [%s] · %s", "False Color [%s] · %s", "Màu giả [%s] · %s", "偽色 [%s] · %s", "สีหลอก [%s] · %s"),
-                     blbl, rlbl);
+                     ZVP_TR("仅监看 伪色 [%s] · %s%s", "False Color [%s] · %s%s", "Màu giả [%s] · %s%s", "偽色 [%s] · %s%s", "สีหลอก [%s] · %s%s", "False Color [%s] · %s%s", "僅監看 偽色 [%s] · %s%s"),
+                     blbl, rlbl, ctx->fc_cfg_bad
+                         ? ZVP_TR(" · TXT无效", " · TXT invalid", " · TXT lỗi", " · TXT無効", " · TXT ผิด", " · TXT salah", " · TXT無效") : "");
         } else if (!ctx->enabled && mon_on) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("仅监看 [%s] · %s (零污染)", "Monitor [%s] · %s (Clean)", "Xem LUT [%s] · %s", "モニタのみ [%s] · %s", "ดู LUT [%s] · %s"),
+                     ZVP_TR("仅监看 [%s] · %s (零污染)", "Monitor [%s] · %s (Clean)", "Xem LUT [%s] · %s", "モニタのみ [%s] · %s", "ดู LUT [%s] · %s", "Monitor [%s] · %s (Bersih)", "僅監看 [%s] · %s (零汙染)"),
                      blbl, zvp_cal_monitor_label(ctx->monitor_lut, true));
         } else if (mon_on) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("校色+%s [%s] · %s", "Cal+%s [%s] · %s", "Cân+%s [%s] · %s", "調整+%s [%s] · %s", "ปรับสี+%s [%s] · %s"),
+                     ZVP_TR("校色+%s [%s] · %s", "Cal+%s [%s] · %s", "Cân+%s [%s] · %s", "調整+%s [%s] · %s", "ปรับสี+%s [%s] · %s", "Kal+%s [%s] · %s", "校色+%s [%s] · %s"),
                      zvp_cal_monitor_label(ctx->monitor_lut, true),
                      blbl, zvp_cal_get_preset(ctx->preset_idx)->name);
         } else {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("已生效 [%s] · %s", "Active [%s] · %s", "Đang dùng [%s] · %s", "有効 [%s] · %s", "ทำงาน [%s] · %s"),
+                     ZVP_TR("已生效 [%s] · %s", "Active [%s] · %s", "Đang dùng [%s] · %s", "有効 [%s] · %s", "ทำงาน [%s] · %s", "Aktif [%s] · %s", "已生效 [%s] · %s"),
                      blbl, zvp_cal_get_preset(ctx->preset_idx)->name);
         }
     } else {
         snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                 ZVP_TR("下发 VPH 槽位失败 (%d)", "Write VPH failed (%d)", "Lỗi ghi VPH (%d)", "VPH 書込失敗 (%d)", "เขียน VPH พลาด (%d)"), rc);
+                 ZVP_TR("下发 VPH 槽位失败 (%d)", "Write VPH failed (%d)", "Lỗi ghi VPH (%d)", "VPH 書込失敗 (%d)", "เขียน VPH พลาด (%d)", "Gagal tulis VPH (%d)", "下發 VPH 槽位失敗 (%d)"), rc);
     }
     return rc;
 }
@@ -1268,7 +1342,7 @@ static bool load_cfg_buffer(zvp_color_cal_ctx_t *ctx, const uint8_t *raw, size_t
         uint32_t expect_crc = zvp_cal_crc32(cfg, offsetof(zvp_cal_cfg_disk_t, crc32));
         if (cfg->crc32 != expect_crc) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
-                     ZVP_TR("配置 CRC 校验失败，已忽略", "Cfg CRC error, ignored", "Bỏ qua cấu hình lỗi CRC", "設定CRC不一致のため無視", "ข้ามค่าตั้ง CRC ผิดพลาด"));
+                     ZVP_TR("配置 CRC 校验失败，已忽略", "Cfg CRC error, ignored", "Bỏ qua cấu hình lỗi CRC", "設定CRC不一致のため無視", "ข้ามค่าตั้ง CRC ผิดพลาด", "CRC cfg salah, diabaikan", "配置 CRC 校驗失敗，已忽略"));
             return false;
         }
         ctx->enabled = (cfg->enabled != 0u);
@@ -1315,7 +1389,7 @@ static bool load_cfg_buffer(zvp_color_cal_ctx_t *ctx, const uint8_t *raw, size_t
         uint32_t expect_crc = zvp_cal_crc32(v1, offsetof(zvp_cal_cfg_disk_v1_t, crc32));
         if (v1->crc32 != expect_crc) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
-                     ZVP_TR("配置 CRC 校验失败，已忽略", "Cfg CRC error, ignored", "Bỏ qua cấu hình lỗi CRC", "設定CRC不一致のため無視", "ข้ามค่าตั้ง CRC ผิดพลาด"));
+                     ZVP_TR("配置 CRC 校验失败，已忽略", "Cfg CRC error, ignored", "Bỏ qua cấu hình lỗi CRC", "設定CRC不一致のため無視", "ข้ามค่าตั้ง CRC ผิดพลาด", "CRC cfg salah, diabaikan", "配置 CRC 校驗失敗，已忽略"));
             return false;
         }
         ctx->enabled = (v1->enabled != 0u);
@@ -1370,7 +1444,7 @@ int zvp_color_cal_boot_activate(zvp_color_cal_ctx_t *ctx)
     if (!load_cfg_buffer(ctx, raw, rlen, &migrated_v1)) {
         if (ctx->last_msg[0] == '\0') {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
-                     ZVP_TR("配置格式异常，已忽略", "Invalid cfg format, ignored", "Bỏ qua cấu hình sai định dạng", "設定形式異常のため無視", "ข้ามค่าตั้งรูปแบบผิด"));
+                     ZVP_TR("配置格式异常，已忽略", "Invalid cfg format, ignored", "Bỏ qua cấu hình sai định dạng", "設定形式異常のため無視", "ข้ามค่าตั้งรูปแบบผิด", "Format cfg salah, diabaikan", "配置格式異常，已忽略"));
         }
         return -EBADMSG;
     }
@@ -1393,7 +1467,7 @@ int zvp_color_cal_boot_activate(zvp_color_cal_ctx_t *ctx)
         return rc;
     }
     snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
-             ZVP_TR("已读取配置 · 当前未开启", "Cfg loaded · Currently OFF", "Đã nạp cấu hình · Đang tắt", "設定読込済 · 現在オフ", "โหลดค่าแล้ว · ตอนนี้ปิด"));
+             ZVP_TR("已读取配置 · 当前未开启", "Cfg loaded · Currently OFF", "Đã nạp cấu hình · Đang tắt", "設定読込済 · 現在オフ", "โหลดค่าแล้ว · ตอนนี้ปิด", "Cfg dimuat · Kini OFF", "已讀取配置 · 當前未開啟"));
     return 0;
 }
 
@@ -1511,6 +1585,32 @@ int zvp_color_cal_select_preset(zvp_color_cal_ctx_t *ctx, uint8_t preset_idx, bo
         return -EINVAL;
     }
     cancel_boot_reapply(ctx);
+    uint8_t target_bright = s_cal_presets[preset_idx].bright_level;
+    bool switched_bright = false;
+    if (target_bright < ZVP_CAL_BRIGHT_COUNT &&
+        (ctx->active_bright != target_bright || !ctx->has_hw_bright)) {
+        save_ctx_to_active_profile(ctx);
+        if (ctx->ops.set_bright_level) {
+            int hw_rc = ctx->ops.set_bright_level(target_bright);
+            if (hw_rc < 0) {
+                snprintf(ctx->last_msg, sizeof(ctx->last_msg),
+                         ZVP_TR("切换原生亮度失败 (%d)", "Set bright failed (%d)", "Lỗi đặt độ sáng (%d)", "純正明るさ切替失敗 (%d)", "เปลี่ยนความสว่างพลาด (%d)", "Gagal atur cerah (%d)", "切換原生亮度失敗 (%d)"), hw_rc);
+                return hw_rc;
+            }
+        }
+        ctx->bright_probe_tries = 0u;
+        set_bright_state(ctx, target_bright);
+        ctx->has_hw_bright = (ctx->ops.get_bright_level != NULL || ctx->ops.set_bright_level != NULL);
+        if (ctx->ops.set_bright_level != NULL && ctx->ops.sync_hw_backup != NULL) {
+            ctx->hw_bright_sync_pending = true;
+            ctx->hw_bright_sync_target  = target_bright;
+            ctx->hw_bright_sync_tries   = 0u;
+            ctx->hw_bright_sync_next_ms = (now_ms > 0u) ? (now_ms + 30u) : 0u;
+        } else {
+            ctx->hw_bright_sync_pending = false;
+        }
+        switched_bright = true;
+    }
     ctx->preset_idx = preset_idx;
     if (preset_idx != ZVP_CAL_PRESET_CUSTOM) {
         ctx->params = s_cal_presets[preset_idx].params;
@@ -1522,6 +1622,9 @@ int zvp_color_cal_select_preset(zvp_color_cal_ctx_t *ctx, uint8_t preset_idx, bo
     if (persist_cfg) {
         ctx->cfg_dirty = true;
         ctx->cfg_dirty_ms = now_ms;
+        if (switched_bright) {
+            (void)zvp_color_cal_flush_cfg(ctx);
+        }
     }
     return rc;
 }
@@ -1537,7 +1640,7 @@ int zvp_color_cal_select_bright(zvp_color_cal_ctx_t *ctx, uint8_t level, bool se
         int hw_rc = ctx->ops.set_bright_level(level);
         if (hw_rc < 0) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("切换原生亮度失败 (%d)", "Set bright failed (%d)", "Lỗi đặt độ sáng (%d)", "純正明るさ切替失敗 (%d)", "เปลี่ยนความสว่างพลาด (%d)"), hw_rc);
+                     ZVP_TR("切换原生亮度失败 (%d)", "Set bright failed (%d)", "Lỗi đặt độ sáng (%d)", "純正明るさ切替失敗 (%d)", "เปลี่ยนความสว่างพลาด (%d)", "Gagal atur cerah (%d)", "切換原生亮度失敗 (%d)"), hw_rc);
             return hw_rc;
         }
     }
@@ -1561,7 +1664,7 @@ int zvp_color_cal_select_bright(zvp_color_cal_ctx_t *ctx, uint8_t level, bool se
         rc = apply_internal(ctx, now_ms);
     } else {
         snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                 ZVP_TR("亮度已切至 %s · 校色未开启", "Bright %s · Cal OFF", "Sáng %s · Tắt cân màu", "明るさ %s · キャリブ切", "ความสว่าง %s · ปรับสีปิด"),
+                 ZVP_TR("亮度已切至 %s · 校色未开启", "Bright %s · Cal OFF", "Sáng %s · Tắt cân màu", "明るさ %s · キャリブ切", "ความสว่าง %s · ปรับสีปิด", "Cerah %s · Kal OFF", "亮度已切至 %s · 校色未開啟"),
                  zvp_cal_bright_label(level, true));
     }
     if (persist_cfg) {
@@ -1897,6 +2000,7 @@ int zvp_color_cal_shutdown_reset(zvp_color_cal_ctx_t *ctx, bool delete_cfg)
     if (!ctx) {
         return -EINVAL;
     }
+    const uint8_t prev_bright = ctx->active_bright;
     if (ctx->hw_bright_sync_pending && ctx->ops.sync_hw_backup) {
         (void)ctx->ops.sync_hw_backup();
     }
@@ -1919,16 +2023,43 @@ int zvp_color_cal_shutdown_reset(zvp_color_cal_ctx_t *ctx, bool delete_cfg)
     cancel_boot_reapply(ctx);
     reset_all_profiles(ctx);
     snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
-             ZVP_TR("未开启 · 使用出厂面板校准", "OFF · Factory panel cal", "Tắt · Màu LCD gốc", "切 · 工場出荷液晶キャリブ", "ปิด · ใช้สีจอโรงงาน"));
+             ZVP_TR("未开启 · 使用出厂面板校准", "OFF · Factory panel cal", "Tắt · Màu LCD gốc", "切 · 工場出荷液晶キャリブ", "ปิด · ใช้สีจอโรงงาน", "OFF · Kalibrasi pabrik", "未開啟 · 使用出廠面板校準"));
 
     int rc = 0;
+    /* 仅安全复位 (delete_cfg=true) 时把预设（如 @老陈 → +1 档）改写的原生显示器亮度同步回标准档（手动 0）；
+     * 正常关机退出 (delete_cfg=false) 绝不得改写用户当前的原生硬件亮度设置。 */
+    if (delete_cfg && prev_bright != ZVP_CAL_BRIGHT_0 && ctx->ops.set_bright_level) {
+        int hw_rc = ctx->ops.set_bright_level(ZVP_CAL_BRIGHT_0);
+        if (hw_rc < 0) {
+            snprintf(ctx->last_msg, sizeof(ctx->last_msg),
+                     ZVP_TR("恢复原生亮度失败 (%d)", "Restore bright failed (%d)", "Lỗi khôi phục độ sáng (%d)", "明るさ復元失敗 (%d)", "คืนค่าความสว่างพลาด (%d)", "Gagal pulih cerah (%d)", "恢復原生亮度失敗 (%d)"), hw_rc);
+            rc = hw_rc;
+        } else {
+            ctx->has_hw_bright = true;
+            uint8_t hw_now = ZVP_CAL_BRIGHT_0;
+            if (poll_hw_bright(ctx, &hw_now) && hw_now == ZVP_CAL_BRIGHT_0) {
+                if (ctx->ops.sync_hw_backup) {
+                    (void)ctx->ops.sync_hw_backup();
+                }
+            } else if (ctx->ops.sync_hw_backup) {
+                /* ModelDisplay 异步落定：交给 tick 回读确认后再 sync Backup */
+                ctx->hw_bright_sync_pending = true;
+                ctx->hw_bright_sync_target = ZVP_CAL_BRIGHT_0;
+                ctx->hw_bright_sync_tries = 0u;
+                ctx->hw_bright_sync_next_ms = 0u;
+            }
+        }
+    }
     sync_source_templates(ctx, false);
     if (ctx->factory_captured) {
         zvp_cal_hw_payload_t base_pay;
         resolve_active_base_payload(ctx, &base_pay);
-        rc = write_slot0_and_trigger(&ctx->ops, &base_pay);
+        int slot_rc = write_slot0_and_trigger(&ctx->ops, &base_pay);
+        if (rc == 0) {
+            rc = slot_rc;
+        }
         ctx->applied_slot0 = base_pay;
-        ctx->has_applied = (rc == 0);
+        ctx->has_applied = (slot_rc == 0);
     }
     if (delete_cfg && ctx->ops.remove_file) {
         (void)ctx->ops.remove_file(ZVP_CAL_CFG_PATH);

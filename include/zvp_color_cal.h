@@ -88,12 +88,15 @@ typedef enum {
 typedef enum {
     ZVP_CAL_PRESET_CUSTOM = 0,
     ZVP_CAL_PRESET_D65_STD = 1,
-    ZVP_CAL_PRESET_APPLE_P3 = 2,
+    ZVP_CAL_PRESET_LAOCHEN = 2,
+    ZVP_CAL_PRESET_APPLE_P3 = ZVP_CAL_PRESET_LAOCHEN, /* 历史兼容别名 */
     ZVP_CAL_PRESET_COOL_CLEAR = 3,
     ZVP_CAL_PRESET_HIGH_CONTRAST = 4,
     ZVP_CAL_PRESET_LOW_SAT = 5,
     ZVP_CAL_PRESET_COUNT = 6
 } zvp_cal_preset_t;
+
+#define ZVP_CAL_PRESET_BRIGHT_KEEP   0xFFu
 
 typedef enum {
     ZVP_CAL_MON_OFF = 0,        /* 关闭仅监看还原 (Movie / Still / ITU709 已为显示参考，无需还原) */
@@ -123,6 +126,14 @@ typedef struct zvp_cal_falsecolor_cfg {
     double skin_high;
     double near_clip;   /* [near_clip, clip): 黄（近裁切） */
     double clip;        /* >= clip: 红（裁切） */
+    /* Optional skin target: if skin > 0, the green band is skin +/- skin_tol_stops, converted through the
+     * active monitor curve in scene-linear stops (skin_low/skin_high are then ignored).
+     * 可选肤色目标：skin > 0 时绿带 = skin ± skin_tol_stops（按当前监看曲线换算为场景线性档位） */
+    double skin;
+    double skin_tol_stops;
+    /* Optional glare warning (needs skin): if > 0, [skin + skin_hot stops, near_clip) is orange.
+     * 可选高光警告（需 skin）：> 0 时 [skin + skin_hot 档, near_clip) 显示橙色 */
+    double skin_hot;
 } zvp_cal_falsecolor_cfg_t;
 
 typedef struct zvp_cal_params {
@@ -132,6 +143,7 @@ typedef struct zvp_cal_params {
 typedef struct zvp_cal_preset_info {
     const char      *name;
     const char      *short_name;
+    uint8_t          bright_level; /* ZVP_CAL_BRIGHT_*，或 ZVP_CAL_PRESET_BRIGHT_KEEP 表示保持当前亮度档位 */
     zvp_cal_params_t params;
 } zvp_cal_preset_info_t;
 
@@ -201,6 +213,7 @@ typedef struct zvp_color_cal_ctx {
     uint8_t           monitor_lut;   /* zvp_cal_monitor_lut_t (ZVP_CAL_MON_*) 仅屏显还原 LUT，零污染原片 */
     bool              false_color;   /* 仅监看伪色模式（叠加于 monitor_lut 还原曲线） */
     zvp_cal_falsecolor_cfg_t fc_cfg; /* 伪色阈值（Rec.709 IRE，SD 卡配置加载） */
+    bool              fc_cfg_bad;    /* FALSECOLOR.TXT present but invalid: shown in the status line / 配置无效 */
     zvp_cal_params_t  params;        /* 当前亮度档位 8 轴参数 (与 profiles[active_bright] 同步) */
     zvp_cal_profile_t profiles[ZVP_CAL_BRIGHT_COUNT];
 

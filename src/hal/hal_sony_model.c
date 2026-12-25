@@ -851,3 +851,66 @@ bool zvp_bridge_plist_set_int(void *list_buf, unsigned long key, int val)
     return true;
 #endif
 }
+
+uint8_t zvp_hal_read_camera_orientation(void)
+{
+#if defined(ZVP_HOST_TEST)
+    return 0u;
+#else
+    typedef int (*fn_get_input_stat2_t)(void *out_list, const void *in_list);
+
+    static bool s_probed = false;
+    static fn_get_input_stat2_t s_get_input_stat = NULL;
+
+    if (!s_probed) {
+        s_probed = true;
+        s_get_input_stat = (fn_get_input_stat2_t)zvp_hal_find_next_sym(
+            "_ZN12InputService19getInputEventStatusEP9ParamListPKS0_");
+        if (!s_get_input_stat) {
+            s_get_input_stat = (fn_get_input_stat2_t)zvp_hal_find_sym(
+                "_ZN12InputService19getInputEventStatusEP9ParamListPKS0_",
+                "/usr/lib/libObj.so");
+        }
+    }
+    if (!s_get_input_stat || !zvp_hal_sony_ensure_syms()) {
+        return 0u;
+    }
+
+    void *p_id = zvp_bridge_clone_param_int(0x150702c0);
+    void *p_sz = p_id ? zvp_bridge_clone_param_int(8) : NULL;
+    if (!p_id || !p_sz) {
+        if (p_id) zvp_bridge_destroy_param(p_id);
+        if (p_sz) zvp_bridge_destroy_param(p_sz);
+        return 0u;
+    }
+
+    uint32_t in_list[8];
+    uint32_t out_list[8];
+    memset(in_list, 0, sizeof(in_list));
+    memset(out_list, 0, sizeof(out_list));
+    s_sony_syms.plist_ctor(in_list, 0u);
+    s_sony_syms.plist_ctor(out_list, 0u);
+    s_sony_syms.plist_add(in_list, 0x17005003u, p_id);
+    s_sony_syms.plist_add(in_list, 0x1700500cu, p_sz);
+
+    uint8_t exif = 0u;
+    if (s_get_input_stat(out_list, in_list) != 0) {
+        void *pv = s_sony_syms.plist_get(out_list, 0x17005004u, 5u);
+        uint8_t valid = (pv && (uintptr_t)pv >= 0x10000u) ? *((const uint8_t *)pv + 16) : 0u;
+        if (valid != 0u) {
+            void *pr = s_sony_syms.plist_get(out_list, 0x1700500au, 1u);
+            if (pr && (uintptr_t)pr >= 0x10000u) {
+                uint32_t raw = 0u;
+                memcpy(&raw, (const uint8_t *)pr + 16, sizeof(raw));
+                uint16_t lo = (uint16_t)(raw & 0xFFFFu);
+                if (lo == 1u || lo == 6u || lo == 8u) {
+                    exif = (uint8_t)lo;
+                }
+            }
+        }
+    }
+    s_sony_syms.plist_dtor(out_list);
+    s_sony_syms.plist_dtor(in_list);
+    return exif;
+#endif
+}

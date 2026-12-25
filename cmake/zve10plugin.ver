@@ -16,6 +16,7 @@
     _ZN12InputService13setFlipStatusEbb;
     _ZN12InputService16setViewCoordR180Eb;
     _ZN14CmnViewExpMode18changeShootingModeEh;
+    _ZN14CmnViewExpMode20openNextShootingViewEv;
     _ZN2ux6wgtsys12WidgetSystem14postMousePressEhhNS_4core8MsecTimeE;
     _ZN2ux6wgtsys12WidgetSystem13postMouseMoveEhssNS_4core8MsecTimeE;
     _ZN2ux6wgtsys12WidgetSystem16postMouseReleaseEhhNS_4core8MsecTimeE;
@@ -27,6 +28,7 @@
     Fsys_Open;
     Fsys_Remove;
     _ZN11ObjAvbbcCmn10OsalSndMsgEjPKhj;
+    _ZN12AvbbcPhycMemC1EjjNS_10CACHE_MODEEj;
     _ZN14GlobalAccessor16SetObjCategoryIDEj;
     _ZN14GlobalAccessor13RegistSwBlockEjPv;
     _ZN3MWF5ObjIf17IssueCommandAsyncEPvPNS_6ObjMsgE;
@@ -59,6 +61,27 @@
     _ZN5MprIf22SetStillSizeMarginSyncEmmm;
     _ZN5MprIf15FlushWriteStillEPNS_20FlushWriteStillParamEm;
     _ZN5MprIf14PlayStillImageEmPNS_21PlayStillImageInParamEPNS_22PlayStillImageOutParamE;
+    _ZN5MprIf11PreRecStartEPNS_16PreRecStartParamE;
+    _ZN5MprIf11PostRecStopEv;
+    _ZN5MprIf16SetCacheRecParamEPNS_13CacheRecParamEm;
+    _ZN5MprIf17SetRecLoopRecModeEPNS_16LoopRecModeParamEm;
+    _ZN5MprIf8EnterRecEPNS_13EnterRecParamEmm;
+    _ZN5MprIf8RecStartEPNS_14RecTargetParamEm;
+    _ZN5MprIf7RecStopEPNS_14RecTargetParamE;
+    _ZN5MprIf7RecStopEPNS_14RecTargetParamEmb;
+    _ZN5MprIf7ExitRecEv;
+    _ZN5MprIf7ExitRecEPNS_12ExitRecParamEm;
+    _ZN5MprIf14CancelRecStartEv;
+    _ZN5MprIf15GetRecordedTimeEm;
+    _ZN5MprIf20SetRecLoopRecRestartEPNS_19LoopRecRestartParamEm;
+    _ZN5MprIf20SetRecAutoDivideTimeEPNS_19AutoDivideTimeParamEm;
+    _ZN5MprIf24SetRecLoopFragmentNumberEPNS_23LoopFragmentNumberParamEm;
+    _ZN5MprIf15SetMovieRecModeEm;
+    _ZN5MprIf17ClearMovieRecModeEm;
+    _ZNK3MWF6ObjMsg12GetMessageIdEv;
+    _ZNK3MWF6ObjMsg8GetParamEjNS_5Param4TypeE;
+    _ZN19EventHandlerWrapper9WaitEventEj;
+    _ZN3MWF13EventReceiver9RecvEventEPNS_6ObjMsgE;
     _ZN9MprFileIf4OpenEPKcN3MPR8OpenModeEPPv;
     _ZN9MprFileIf5CloseEPvb;
     osal_snd_msg;
@@ -69,6 +92,9 @@
     osal_reg_msg_queue_cb;
     osal_unreg_msg_queue_cb;
     _ZN3MWF6ObjPin4SendEjPNS_6ObjMsgE;
+    _ZN5AVBIZ8UNIVERSE10UBbSuspend13SetProcessingEb;
+    _ZN5AVBIZ8UNIVERSE13UBbSuspendSsb13SetProcessingEb;
+    _ZN5MprIf7SuspendEb;
   local:
     *;
 };

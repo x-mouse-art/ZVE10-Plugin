@@ -17,6 +17,11 @@ extern "C" {
 #define ZVP_SOUND_MAX_SECONDS    5u
 #define ZVP_SOUND_F0_BLOCK_BYTES 32u
 #define ZVP_SOUND_F0_SAMPLES_PER_BLOCK 31u
+/* ZV-E10 DMM APP 音频池 (MEMID 0x00070817, slot 0xe7) 真机实测单块容量 0xc800 (51,200 B)；
+ * Sony AvbbcFileReader::Read 存在 read <= max_size 死循环缺陷，F0 文件必须严格 < block_size
+ * （默认安全上限 1,599 块 = 51,168 B，约 2.065 秒 @ 24 kHz） */
+#define ZVP_SOUND_APP_BLOCK_DEFAULT_BYTES 51200u
+#define ZVP_SOUND_F0_GUARD_BYTES          ZVP_SOUND_F0_BLOCK_BYTES
 
 #define ZVP_SOUND_ACTIVE_BIN_PATH "/tmp/zvp_shutter.bin"
 #define ZVP_SOUND_SLOT_PREFIX     "/usr/share/avsystemsound/zvp_slot_"
@@ -82,6 +87,9 @@ int zvp_wav_to_f0(const uint8_t *wav,
 
 /* 生成内置预设快门音效 F0 数据 (preset_id: 0=苏哈, 1=传奇连拍王) */
 size_t zvp_sound_build_builtin_f0(uint8_t preset_id, uint8_t *out_f0, size_t out_cap);
+uint32_t zvp_sound_hook_get_app_block_bytes(void);
+size_t   zvp_sound_safe_f0_limit_for_block(uint32_t block_bytes);
+size_t   zvp_sound_max_f0_bytes(void);
 
 /* 快门音管理接口 */
 void zvp_sound_init(zvp_sound_mgr_t *mgr);

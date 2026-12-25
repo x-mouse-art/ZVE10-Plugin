@@ -21,10 +21,13 @@ class TestCleanupManifest(unittest.TestCase):
                 paths = [constants[x.id] if isinstance(x, ast.Name) else ast.literal_eval(x)
                          for x in n.value.elts]
         self.assertEqual(len(set(paths)), len(paths))
-        files = {"/setting/zvc/cal.cfg", "/setting/zvp/zvp_color.cfg",
-                 "/setting/zvp/zvp_looks.zplook"}
+        files = {"/setting/zvc/cal.cfg", "/setting/zvc/share.ini",
+                 "/setting/zvp/zvp_color.cfg", "/setting/zvp/zvp_looks.zplook",
+                 "/setting/zvp/zvp_filter_log.cfg", "/setting/zvp/zvp_rec_lock.cfg",
+                 "/setting/zvp/movie_snap.bin"}
         self.assertEqual(set(paths), files | {p+".tmp" for p in files} |
-                         {"/tmp/zvp_prefs.bin", "/tmp/zvp_boot_guard", "/tmp/zvp_shutter.bin",
+                         {"/setting/zvc/.share.ini.tmp",
+                          "/tmp/zvp_prefs.bin", "/tmp/zvp_boot_guard", "/tmp/zvp_shutter.bin",
                           "/tmp/ZVP_OFF", "/tmp/ZVP_UNINSTALL"})
         self.assertTrue(all("*" not in p and ".." not in p for p in paths))
 

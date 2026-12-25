@@ -13,16 +13,18 @@ on:
           - LITE
           - FULL
       language:
-        description: "界面语言: zh(简体中文) / en(English) / vi(Tiếng Việt) / ja(日本語) / th(ภาษาไทย)"
+        description: "界面语言: zh(简体中文) / tw(繁體中文) / en(English) / vi(Tiếng Việt) / ja(日本語) / th(ภาษาไทย) / id(Bahasa Indonesia)"
         type: choice
         required: true
         default: "zh"
         options:
           - zh
+          - tw
           - en
           - vi
           - ja
           - th
+          - id
       feat_lut:
         description: "[滤镜] 色彩滤镜引擎与左滑抽屉 (含 V2 56 款内置滤镜)"
         type: boolean
@@ -40,7 +42,7 @@ on:
         type: boolean
         default: true
       feat_palette:
-        description: "[显示] 二维调色盘浮窗 + Fn 长按呼出 (依赖 LUT；关闭则 Fn 100% 透传)"
+        description: "[显示] 二维调色盘浮窗 + Fn 长按呼出调色盘 (依赖 LUT；关闭时 Fn 默认透传，启用 LUT 可在操控页开启长按呼出滤镜)"
         type: boolean
         default: false
       feat_aspect:
@@ -87,12 +89,24 @@ on:
         description: "[系统] 中国区 5GHz Wi-Fi 解锁"
         type: boolean
         default: false
+      feat_file_share:
+        description: "[系统] 无线文件共享 (HTTP 扫码相册 / LocalSend UDP 53317 / FTP 推图)"
+        type: boolean
+        default: false
       feat_video_meta:
         description: "[影像] 录像元数据 Sidecar JSON 输出 (依赖变焦拨杆/PP状态读取)"
         type: boolean
         default: false
       feat_filter_log:
         description: "[影像] 拍照滤镜记录 ([cap] 日志与 SD 卡 /ZVP/filter_log.csv)"
+        type: boolean
+        default: false
+      feat_rec_lock:
+        description: "[影像] 录像自动锁定 AWB/AE 与变焦拨杆手动 AWB 锁定"
+        type: boolean
+        default: false
+      feat_craw:
+        description: "[影像/实验] HD 30P 硬件 cRAW USB 外录 (仅限 USB 电脑遥控，禁用 SD 卡)"
         type: boolean
         default: false
 
@@ -141,20 +155,27 @@ jobs:
           F_SOUND: ${{ inputs.feat_sound }}
           F_ZOOM_LEVER: ${{ inputs.feat_zoom_lever }}
           F_WIFI5G: ${{ inputs.feat_wifi5g }}
+          F_FILE_SHARE: ${{ inputs.feat_file_share }}
           F_VIDEO_META: ${{ inputs.feat_video_meta }}
           F_FILTER_LOG: ${{ inputs.feat_filter_log }}
+          F_REC_LOCK: ${{ inputs.feat_rec_lock }}
+          F_CRAW: ${{ inputs.feat_craw }}
         run: |
           to_onoff() { [ "$1" = "true" ] && echo "ON" || echo "OFF"; }
 
-          LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+          LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           if [ "$LANG_CODE" = "en" ]; then
-            LANG_ARGS="-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+            LANG_ARGS="-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           elif [ "$LANG_CODE" = "vi" ]; then
-            LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+            LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           elif [ "$LANG_CODE" = "ja" ]; then
-            LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=ON -DZVP_LANG_TH=OFF"
+            LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=ON -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
           elif [ "$LANG_CODE" = "th" ]; then
-            LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=ON"
+            LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=ON -DZVP_LANG_ID=OFF -DZVP_LANG_TW=OFF"
+          elif [ "$LANG_CODE" = "id" ]; then
+            LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=ON -DZVP_LANG_TW=OFF"
+          elif [ "$LANG_CODE" = "tw" ]; then
+            LANG_ARGS="-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF -DZVP_LANG_ID=OFF -DZVP_LANG_TW=ON"
           fi
 
           FEAT_ARGS=""
@@ -176,8 +197,11 @@ jobs:
           -DZVP_FEAT_SOUND=$(to_onoff "$F_SOUND")
           -DZVP_FEAT_ZOOM_LEVER=$(to_onoff "$F_ZOOM_LEVER")
           -DZVP_FEAT_WIFI5G=$(to_onoff "$F_WIFI5G")
+          -DZVP_FEAT_FILE_SHARE=$(to_onoff "$F_FILE_SHARE")
           -DZVP_FEAT_VIDEO_META=$(to_onoff "$F_VIDEO_META")
           -DZVP_FEAT_FILTER_LOG=$(to_onoff "$F_FILTER_LOG")
+          -DZVP_FEAT_REC_LOCK=$(to_onoff "$F_REC_LOCK")
+          -DZVP_FEAT_CRAW=$(to_onoff "$F_CRAW")
           EOF
           )"
             FEAT_ARGS="$(echo "$FEAT_ARGS" | tr '\n' ' ')"

@@ -3,11 +3,9 @@
 /* ============================================================================
  * 右上角合并状态浮窗（极简无边框，按需重绘）
  *
- * 把外接供电与温度合并为一条右侧对齐的单行文字，取消方框背景与边框，
+ * 右上角单行温度浮窗，右侧对齐到原厂电量位，取消方框背景与边框，
  * 取消“机身/电池”等文字标签，用颜色区分两路温度：
- *   [98%] [快充] | [31.6°] [36.7°]
- *   - 电量%：白（≤30% 琥珀，≤15% 红）
- *   - 充电状态短词：掉电红 / 稳定灰 / 慢充琥珀 / 快充绿
+ *   [31.6°] [36.7°]
  *   - 机身温度：白（≥50.0°C 琥珀，≥60.0°C 红）
  *   - 电池温度：绿（≥45.0°C 琥珀，≥55.0°C 红）
  * 无底色时用 4 向 1px 黑色文字副本描边保证在画面上的可读性。
@@ -21,10 +19,17 @@
 #define ZVP_OV_TEXT_Y     5
 #define ZVP_OV_PAD_R      2
 
+#if ZVP_FEAT_LUT
+/* 左下角当前滤镜名浮窗：紧贴原厂底部拍照参数栏（y=428..479）上沿 */
+#define ZVP_OV_LUT_X      12
+#define ZVP_OV_LUT_Y      398
+#define ZVP_OV_LUT_W      200
+#define ZVP_OV_LUT_H      30
+#define ZVP_OV_LUT_TEXT_X 1
+#endif
+
 enum {
-    OV_PCT = 0,
-    OV_CHG,
-    OV_SEP,
+    OV_AWBL = 0,
     OV_BOX,
     OV_BATT,
     OV_ITEM_CNT
@@ -44,6 +49,11 @@ typedef struct {
     lv_obj_t *win;
     ov_item_t it[OV_ITEM_CNT];
     bool      shown;
+#if ZVP_FEAT_LUT
+    lv_obj_t *lut_win;
+    ov_item_t lut_it;
+    bool      lut_shown;
+#endif
     bool      pending;
 } ov_state_t;
 
@@ -96,11 +106,34 @@ void zvp_ui_overlay_status_build(zvp_ui_t *ui, lv_obj_t *scr)
     lv_obj_clear_flag(s_ov.win, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_ov.win, LV_OBJ_FLAG_HIDDEN);
 
-    ov_item_build(&s_ov.it[OV_PCT], s_ov.win, ZVP_COLOR_WHITE);
-    ov_item_build(&s_ov.it[OV_CHG], s_ov.win, ZVP_COLOR_TEXT_SUB);
-    ov_item_build(&s_ov.it[OV_SEP], s_ov.win, ZVP_COLOR_TEXT_DIS);
+    ov_item_build(&s_ov.it[OV_AWBL], s_ov.win, ZVP_COLOR_FOCUS_AMBER);
     ov_item_build(&s_ov.it[OV_BOX], s_ov.win, ZVP_COLOR_WHITE);
     ov_item_build(&s_ov.it[OV_BATT], s_ov.win, ZVP_COLOR_EDIT_GREEN);
+
+#if ZVP_FEAT_LUT
+    s_ov.lut_win = lv_obj_create(scr);
+    lv_obj_set_pos(s_ov.lut_win, ZVP_OV_LUT_X, ZVP_OV_LUT_Y);
+    lv_obj_set_size(s_ov.lut_win, ZVP_OV_LUT_W, ZVP_OV_LUT_H);
+    lv_obj_set_style_bg_opa(s_ov.lut_win, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_ov.lut_win, 0, 0);
+    lv_obj_set_style_outline_width(s_ov.lut_win, 0, 0);
+    lv_obj_set_style_outline_opa(s_ov.lut_win, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_shadow_width(s_ov.lut_win, 0, 0);
+    lv_obj_set_style_radius(s_ov.lut_win, 0, 0);
+    lv_obj_set_style_pad_all(s_ov.lut_win, 0, 0);
+    lv_obj_clear_flag(s_ov.lut_win, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(s_ov.lut_win, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_ov.lut_win, LV_OBJ_FLAG_HIDDEN);
+
+    ov_item_build(&s_ov.lut_it, s_ov.lut_win, ZVP_COLOR_WHITE);
+    s_ov.lut_it.last_x = ZVP_OV_LUT_TEXT_X;
+    lv_obj_set_pos(s_ov.lut_it.lbl, ZVP_OV_LUT_TEXT_X, ZVP_OV_TEXT_Y);
+    for (int k = 0; k < 4; ++k) {
+        lv_obj_set_pos(s_ov.lut_it.sh[k],
+                       ZVP_OV_LUT_TEXT_X + k_sh_dx[k],
+                       ZVP_OV_TEXT_Y + k_sh_dy[k]);
+    }
+#endif
 }
 
 static void ov_set_text(ov_item_t *it, const char *txt)
@@ -158,10 +191,7 @@ static void ov_set_vis(ov_item_t *it, bool vis)
 
 static int32_t ov_gap(int left, int right)
 {
-    if (left == OV_PCT && right == OV_CHG) {
-        return 5;
-    }
-    if (right == OV_SEP || left == OV_SEP) {
+    if (left == OV_AWBL) {
         return 8;
     }
     if (left == OV_BOX && right == OV_BATT) {
@@ -173,7 +203,7 @@ static int32_t ov_gap(int left, int right)
 /* 从右向左对齐到原厂电池位右缘；只做增量摆放，位置不变不触碰对象 */
 static void ov_relayout(void)
 {
-    static const int k_order[OV_ITEM_CNT] = { OV_PCT, OV_CHG, OV_SEP, OV_BOX, OV_BATT };
+    static const int k_order[OV_ITEM_CNT] = { OV_AWBL, OV_BOX, OV_BATT };
     int seq[OV_ITEM_CNT];
     int n = 0;
     int32_t total = 0;
@@ -239,50 +269,19 @@ void zvp_ui_overlay_status_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         return;
     }
 
-    /* 供电段：电量% + 充电状态短词 */
-    bool batt_on = rt->battery_external_power && rt->battery_percent >= 0;
-    int pct = rt->battery_percent;
-    if (pct < 0) {
-        pct = 0;
-    }
-    if (pct > 100) {
-        pct = 100;
-    }
-    bool pct_vis = batt_on;
-    ov_set_vis(&s_ov.it[OV_PCT], pct_vis);
-    if (pct_vis) {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d%%", pct);
-        ov_set_text(&s_ov.it[OV_PCT], buf);
-        ov_set_color(&s_ov.it[OV_PCT],
-                     (pct <= 15) ? ZVP_COLOR_DANGER_RED
-                     : (pct <= 30) ? ZVP_COLOR_FOCUS_AMBER
-                                   : ZVP_COLOR_WHITE);
+    /* AWB 锁定指示（琥珀色 "AWB-L"）与机身/电池温度数值 */
+#if ZVP_FEAT_REC_LOCK
+    bool awbl_vis = !rt->input.playback_active &&
+                    zvp_rec_lock_is_awb_locked(&rt->rec_lock);
+#else
+    bool awbl_vis = false;
+#endif
+    ov_set_vis(&s_ov.it[OV_AWBL], awbl_vis);
+    if (awbl_vis) {
+        ov_set_text(&s_ov.it[OV_AWBL], "AWB-L");
+        ov_set_color(&s_ov.it[OV_AWBL], ZVP_COLOR_FOCUS_AMBER);
     }
 
-    static const char *const k_chg_text[5] = {
-        "",
-        ZVP_TR("掉电", "DRN", "XUONG", "放電", "แบตตก"),
-        ZVP_TR("稳定", "HOLD", "GIU", "維持", "คงที่"),
-        ZVP_TR("慢充", "SLOW", "CHAM", "低速充電", "ช้า"),
-        ZVP_TR("快充", "FAST", "NHANH", "高速充電", "เร็ว"),
-    };
-    int chg = rt->battery_charge_state;
-    if (chg < 0 || chg > 4) {
-        chg = 0;
-    }
-    bool chg_vis = batt_on && chg >= 1;
-    ov_set_vis(&s_ov.it[OV_CHG], chg_vis);
-    if (chg_vis) {
-        ov_set_text(&s_ov.it[OV_CHG], k_chg_text[chg]);
-        ov_set_color(&s_ov.it[OV_CHG],
-                     (chg == 1) ? ZVP_COLOR_DANGER_RED
-                     : (chg == 4) ? ZVP_COLOR_EDIT_GREEN
-                     : (chg == 3) ? ZVP_COLOR_FOCUS_AMBER
-                                  : ZVP_COLOR_TEXT_SUB);
-    }
-
-    /* 温度段：仅两个数值，白=机身 / 绿=电池 */
     bool temp_on = rt->temp_display_enabled && rt->temp_valid;
     bool box_vis = temp_on && rt->temp_box_c10 >= 0;
     bool batt_vis = temp_on && rt->temp_batt_c10 >= 0;
@@ -308,13 +307,6 @@ void zvp_ui_overlay_status_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                                                   : ZVP_COLOR_EDIT_GREEN);
     }
 
-    /* 供电与温度同时存在时用暗灰竖线分隔 */
-    bool sep_vis = (pct_vis || chg_vis) && (box_vis || batt_vis);
-    ov_set_vis(&s_ov.it[OV_SEP], sep_vis);
-    if (sep_vis) {
-        ov_set_text(&s_ov.it[OV_SEP], "|");
-    }
-
     ov_relayout();
 }
 
@@ -336,6 +328,50 @@ void zvp_ui_overlay_status_sync(zvp_ui_t *ui, bool show, const zvp_runtime_t *rt
         s_ov.pending = true;
     }
 }
+
+#if ZVP_FEAT_LUT
+void zvp_ui_overlay_lut_badge_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
+{
+    (void)ui;
+    if (!s_ov.lut_win || !rt) {
+        return;
+    }
+    uint32_t sel = rt->lut.active_sel;
+    bool valid = (sel > 0u && sel < rt->lut.num_slots);
+    ov_set_vis(&s_ov.lut_it, valid);
+    if (!valid) {
+        return;
+    }
+    const char *name = rt->lut.look_short_names[sel][0]
+                           ? rt->lut.look_short_names[sel]
+                           : zvp_lut_short_display_name(rt->lut.look_ids[sel],
+                                                        rt->lut.look_names[sel]);
+    if (!name || !name[0]) {
+        name = rt->lut.look_names[sel];
+    }
+    ov_set_text(&s_ov.lut_it, name ? name : "");
+    ov_set_color(&s_ov.lut_it, ZVP_COLOR_WHITE);
+}
+
+void zvp_ui_overlay_lut_badge_sync(zvp_ui_t *ui, bool show, const zvp_runtime_t *rt)
+{
+    if (!s_ov.lut_win) {
+        return;
+    }
+    if (show) {
+        if (!s_ov.lut_shown) {
+            s_ov.lut_shown = true;
+            lv_obj_clear_flag(s_ov.lut_win, LV_OBJ_FLAG_HIDDEN);
+            s_ov.pending = true;
+        }
+        zvp_ui_overlay_lut_badge_refresh(ui, rt);
+    } else if (s_ov.lut_shown) {
+        s_ov.lut_shown = false;
+        lv_obj_add_flag(s_ov.lut_win, LV_OBJ_FLAG_HIDDEN);
+        s_ov.pending = true;
+    }
+}
+#endif
 
 bool zvp_ui_overlay_status_redraw_pending(void)
 {

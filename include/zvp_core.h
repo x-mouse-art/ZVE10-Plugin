@@ -53,11 +53,17 @@
 #ifndef ZVP_FEAT_WIFI5G
 #define ZVP_FEAT_WIFI5G 1
 #endif
+#ifndef ZVP_FEAT_FILE_SHARE
+#define ZVP_FEAT_FILE_SHARE 1
+#endif
 #ifndef ZVP_FEAT_VIDEO_META
 #define ZVP_FEAT_VIDEO_META 1
 #endif
 #ifndef ZVP_FEAT_FILTER_LOG
 #define ZVP_FEAT_FILTER_LOG 1
+#endif
+#ifndef ZVP_FEAT_REC_LOCK
+#define ZVP_FEAT_REC_LOCK 1
 #endif
 
 #ifdef __cplusplus
@@ -108,9 +114,11 @@ typedef struct zvp_wifi5g_platform_ops {
 typedef struct zvp_wifi5g_ctx {
     zvp_wifi5g_state_t state;
     bool enabled;
+    bool armed_only; /* 仅开启 5G 能力偏好，等待 Wi-Fi 启用/调用时再实际激活 */
     bool net_patched;
     bool caution_patched;
     bool backup_initialized;
+    bool backup_applied;
     uint8_t orig_netsvc[4];
     uint8_t orig_caution;
     uint8_t orig_enable_bk;
@@ -118,12 +126,15 @@ typedef struct zvp_wifi5g_ctx {
     uint8_t orig_nvram_sta;
     uint8_t orig_band_menu;
     uint8_t orig_ap_ch_band[2];
+    uint64_t last_poll_ms;
     char last_msg[96];
     zvp_wifi5g_platform_ops_t ops;
 } zvp_wifi5g_ctx_t;
 
 void zvp_wifi5g_init(zvp_wifi5g_ctx_t *ctx, const zvp_wifi5g_platform_ops_t *ops);
 int  zvp_wifi5g_set_enabled(zvp_wifi5g_ctx_t *ctx, bool enable);
+void zvp_wifi5g_set_armed(zvp_wifi5g_ctx_t *ctx, bool enable);
+int  zvp_wifi5g_activate_if_armed(zvp_wifi5g_ctx_t *ctx);
 void zvp_wifi5g_poll(zvp_wifi5g_ctx_t *ctx);
 
 /* ============================================================================
@@ -147,12 +158,19 @@ typedef struct zvp_recovery_ctx {
     char status_text[96];
     zvp_recovery_extra_fn full_reset_cb;
     void *full_reset_user;
+    /* 仅在内存补丁、Backup 与全量模块回滚全部成功后执行（如删除 prefs），
+     * 失败时保留 prefs 供下次开机门禁回滚继续使用其中的原厂备份字段 */
+    zvp_recovery_extra_fn post_success_cb;
+    void *post_success_user;
 } zvp_recovery_ctx_t;
 
 void zvp_recovery_init(zvp_recovery_ctx_t *rec);
 void zvp_recovery_set_full_reset_cb(zvp_recovery_ctx_t *rec,
                                     zvp_recovery_extra_fn cb,
                                     void *user_data);
+void zvp_recovery_set_post_success_cb(zvp_recovery_ctx_t *rec,
+                                      zvp_recovery_extra_fn cb,
+                                      void *user_data);
 void zvp_recovery_tick(zvp_recovery_ctx_t *rec, uint64_t now_ms);
 /* 首次调用进入 ARMED，3 秒内二次调用执行全量原子回滚 */
 zvp_recovery_phase_t zvp_recovery_trigger(zvp_recovery_ctx_t *rec,
@@ -209,6 +227,13 @@ typedef enum {
     ZVP_C1_MODE_LONG_PRESS = 0,     /* 默认：长按 >=500ms 开关菜单；短按透传给相机原功能 */
     ZVP_C1_MODE_SHORT_EXCLUSIVE = 1 /* 短按独占：立刻切换菜单并拦截相机原功能 */
 } zvp_c1_mode_t;
+
+typedef enum {
+    ZVP_FN_LONG_OFF     = 0, /* 关闭长按（原厂 Fn 零延迟透传） */
+    ZVP_FN_LONG_LUT     = 1, /* 长按打开/关闭滤镜抽屉 */
+    ZVP_FN_LONG_PALETTE = 2, /* 长按打开/关闭调色盘（默认，兼容旧配置） */
+    ZVP_FN_LONG_COUNT   = 3
+} zvp_fn_long_mode_t;
 
 typedef enum {
     ZVP_ACT_NONE = 0,
@@ -282,7 +307,8 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_LOCK_ON_AF     = 24, /* 对象跟踪 (Lock-on AF) */
     ZVP_ZOOM_FUNC_MODE_DIAL      = 25, /* 虚拟模式拨盘（可单独绑定 W / T 或两端同时占用，不占原厂键槽） */
     ZVP_ZOOM_FUNC_POSE_GUIDE     = 26, /* 姿势线稿引导开关/切下一张（纯插件动作，不占原厂键槽） */
-    ZVP_ZOOM_FUNC_COUNT          = 27
+    ZVP_ZOOM_FUNC_AWB_LOCK       = 27, /* 手动 AWB 锁定开关（纯插件动作，不占原厂键槽） */
+    ZVP_ZOOM_FUNC_COUNT          = 28
 } zvp_zoom_func_t;
 
 /* 存活虚拟槽位数量：槽 0 = C4 (0x150103A0，机身无物理键)，
@@ -345,7 +371,8 @@ typedef struct zvp_input_state {
     bool palette_active;
     bool edge_swipe_enabled;
     bool pose_edge_swipe_enabled;
-    bool fn_long_enabled;
+    zvp_fn_long_mode_t fn_long_mode;
+    bool fn_long_enabled; /* 与 fn_long_mode != ZVP_FN_LONG_OFF 同步保持 */
     bool skip_sq_enabled;
     bool lut_ruler_active;
     bool auto_flip;
@@ -426,6 +453,22 @@ typedef struct zvp_input_state {
         int16_t w;
         int16_t h;
     } extra_floats[ZVP_INPUT_MAX_EXTRA_FLOATS];
+    /* 变焦拨杆触发手动 AWB 锁定的原子计数（避免占用已满的 32 位 act_mask） */
+    volatile uint32_t awb_lock_toggle_seq;
+
+    /* 零浮窗姿势引导 V2：W/T 无冲突临时顺序切姿 + 调参 15% 淡出触发（零占 act_mask / Backup 槽） */
+    bool pose_active;
+    bool pose_rocker_switch_enabled;
+    bool pose_param_fade_enabled;
+    bool pose_w_down;
+    bool pose_w_owned;
+    bool pose_w_aux_owned;
+    bool pose_t_down;
+    bool pose_t_owned;
+    bool pose_t_aux_owned;
+    volatile int32_t  pose_step_delta;
+    volatile uint32_t pose_param_adjust_seq;
+    volatile uint32_t pose_shutter_s1_seq;
 } zvp_input_state_t;
 
 void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode);
@@ -464,7 +507,9 @@ typedef enum {
     ZVP_LABEL_ZH = 1,
     ZVP_LABEL_VI = 2,
     ZVP_LABEL_JA = 3,
-    ZVP_LABEL_TH = 4
+    ZVP_LABEL_TH = 4,
+    ZVP_LABEL_ID = 5,
+    ZVP_LABEL_TW = 6
 } zvp_label_lang_t;
 
 const char *zvp_zoom_func_label(zvp_zoom_func_t func, zvp_label_lang_t lang);
@@ -473,9 +518,22 @@ void zvp_input_update_flip(zvp_input_state_t *st, bool is_flipped);
 bool zvp_input_is_ui_rotated_180(const zvp_input_state_t *st);
 void zvp_input_set_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_pose_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
+void zvp_input_set_pose_runtime_flags(zvp_input_state_t *st,
+                                      bool active,
+                                      bool rocker_switch_enabled,
+                                      bool param_fade_enabled);
+void zvp_input_set_fn_long_mode(zvp_input_state_t *st, zvp_fn_long_mode_t mode);
 void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_skip_sq_enabled(zvp_input_state_t *st, bool enable);
-/* 机顶模式键跳过 S&Q 映射：cur_mode(0=拍照/1=录像/2=S&Q) 在录像态开启跳过时直切拍照(2)并修正 0x01071d27 为 0 */
+/* 机顶模式键跳过 S&Q（Issue #115 两阶段安全实现）：
+ * 阶段 1：录像态 (cur_mode == 1) 按模式键时按原厂流程进入 S&Q 准备态并记录 armed；
+ * 阶段 2：openNextShootingView 打开视图前，若 armed 仍在窗口内则改写类别为 0（拍照）、
+ *         调用 changeShootingMode(self, 2) 并直接打开拍照视图，使 S&Q 视图不实际出现。
+ * 以下纯函数用于宿主单测覆盖判定逻辑。 */
+bool zvp_input_skip_sq_should_arm(bool skip_sq_enabled, uint8_t cur_mode);
+bool zvp_input_skip_sq_pending_valid(bool skip_sq_enabled, bool armed,
+                                     uint64_t armed_ms, uint64_t now_ms,
+                                     uint32_t window_ms);
 uint8_t zvp_input_remap_shooting_mode(bool skip_sq_enabled,
                                       uint8_t cur_mode,
                                       uint8_t *out_category_fixup,
@@ -543,6 +601,79 @@ static inline bool zvp_hal_is_fsys_drive_path(const char *p)
 {
     return p && (p[0] >= 'A' && p[0] <= 'Z') && p[1] == ':' &&
            (p[2] == '/' || p[2] == '\\');
+}
+
+/* Sony libInfraFsys.so fsys_CreatePathInfo() 路径校验失败错误码 (0x80000041)。
+ * FAT12/FAT16/FAT32 分区 (fs_type != 3) 上，libInfraFsys.so 会强制执行严格 DOS 8.3
+ * 校验，长文件名直接被拒并返回该错误码；exFAT (fs_type == 3) 支持 LFN。 */
+#define ZVP_FSYS_ERR_INVALID_PATH   ((int)0x80000041u)
+
+/* Sony libInfraFsys.so Fsys_FindFirst/FindNext 2088 字节 find_info 缓冲中
+ * FAT 8.3 短文件名 (SFN) 偏移（0x4A2..0x4AE，含末尾 NUL 共 13 字节；0x4AF 为 LFN）。 */
+#define ZVP_FSYS_FIND_INFO_SFN_OFF  0x4A2u
+
+/* 判断单个文件名段（不含路径分隔符）是否满足严格 DOS 8.3 规范 */
+static inline bool zvp_fsys_is_valid_83_segment(const char *seg)
+{
+    if (!seg || !seg[0] || seg[0] == '.') {
+        return false;
+    }
+    size_t base_len = 0u;
+    size_t ext_len = 0u;
+    bool in_ext = false;
+    for (size_t i = 0u; seg[i] != '\0'; ++i) {
+        unsigned char c = (unsigned char)seg[i];
+        if (c == '.') {
+            if (in_ext) {
+                return false;
+            }
+            in_ext = true;
+            continue;
+        }
+        if (c <= 0x20u || c >= 0x7Fu ||
+            c == '/' || c == '\\' || c == ':' || c == '*' ||
+            c == '?' || c == '"' || c == '<' || c == '>' || c == '|') {
+            return false;
+        }
+        if (!in_ext) {
+            base_len++;
+            if (base_len > 8u) {
+                return false;
+            }
+        } else {
+            ext_len++;
+            if (ext_len > 3u) {
+                return false;
+            }
+        }
+    }
+    if (base_len == 0u) {
+        return false;
+    }
+    if (in_ext && ext_len == 0u) {
+        return false;
+    }
+    return true;
+}
+
+/* 从 PrFILE2 find_info 缓冲安全提取 8.3 短文件名（仅在合法有效时返回 true） */
+static inline bool zvp_fsys_extract_find_info_sfn(const uint8_t *find_info,
+                                                  char *out_sfn, size_t cap)
+{
+    if (!find_info || !out_sfn || cap < 13u) {
+        return false;
+    }
+    size_t n = 0u;
+    while (n < 12u && find_info[ZVP_FSYS_FIND_INFO_SFN_OFF + n] != 0u) {
+        out_sfn[n] = (char)find_info[ZVP_FSYS_FIND_INFO_SFN_OFF + n];
+        n++;
+    }
+    out_sfn[n] = '\0';
+    if (!zvp_fsys_is_valid_83_segment(out_sfn)) {
+        out_sfn[0] = '\0';
+        return false;
+    }
+    return true;
 }
 
 /* 全局上下文访问与跨模块桥梁（供 UI、LVGL port 与入口层协调） */

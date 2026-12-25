@@ -43,6 +43,8 @@ BUILD_SO_EN = os.path.join(REPO_ROOT, "build-arm-en", "libzve10plugin.so")
 BUILD_SO_VI = os.path.join(REPO_ROOT, "build-arm-vi", "libzve10plugin.so")
 BUILD_SO_JA = os.path.join(REPO_ROOT, "build-arm-ja", "libzve10plugin.so")
 BUILD_SO_TH = os.path.join(REPO_ROOT, "build-arm-th", "libzve10plugin.so")
+BUILD_SO_ID = os.path.join(REPO_ROOT, "build-arm-id", "libzve10plugin.so")
+BUILD_SO_TW = os.path.join(REPO_ROOT, "build-arm-tw", "libzve10plugin.so")
 RELEASE_CACHE_DIR = os.path.join(REPO_ROOT, "build-release")
 DEFAULT_SO = BUILD_SO
 
@@ -54,6 +56,10 @@ def resolve_default_so(lang: str = "zh") -> str:
         local_build = BUILD_SO_JA
     elif lang == "th":
         local_build = BUILD_SO_TH
+    elif lang == "id":
+        local_build = BUILD_SO_ID
+    elif lang == "tw":
+        local_build = BUILD_SO_TW
     elif lang == "en":
         local_build = BUILD_SO_EN
     else:
@@ -110,12 +116,22 @@ REMOTE_CONFIG_PATHS = (
     "/tmp/zvp_shutter.bin",  # active sound cache, not the user's source
     REMOTE_BOOT_GUARD,
     "/setting/zvc/cal.cfg",
+    "/setting/zvc/share.ini",
     "/setting/zvp/zvp_color.cfg",
     "/setting/zvp/zvp_looks.zplook",
-    # Only the three exact temporary names produced by atomic_write_file.
+    "/setting/zvp/zvp_filter_log.cfg",
+    "/setting/zvp/zvp_rec_lock.cfg",
+    # 录像录制规格 Backup 持久化原厂快照（Issue #115）
+    "/setting/zvp/movie_snap.bin",
+    # Only the exact temporary names produced by atomic_write_file / share_plat_save_ini.
     "/setting/zvc/cal.cfg.tmp",
+    "/setting/zvc/share.ini.tmp",
+    "/setting/zvc/.share.ini.tmp",
     "/setting/zvp/zvp_color.cfg.tmp",
     "/setting/zvp/zvp_looks.zplook.tmp",
+    "/setting/zvp/zvp_filter_log.cfg.tmp",
+    "/setting/zvp/zvp_rec_lock.cfg.tmp",
+    "/setting/zvp/movie_snap.bin.tmp",
     "/tmp/ZVP_OFF",
     "/tmp/ZVP_UNINSTALL",
 )
@@ -1014,12 +1030,17 @@ def cmd_disable_preload() -> int:
     else:
         print("已取消 preload 注入，--reboot 后恢复纯原厂行为。")
         print("[提示] 如需同时清除插件私有配置文件 (/tmp/zvp_prefs.bin、/setting/zvc、/setting/zvp 与看门狗)，请改用 --uninstall；")
-        print("       若曾启用 5GHz Wi-Fi 或拨杆重映射并需还原原厂 Backup 键值，请在卸载前先在机内点「安全复位」，或用 SD 卡 ZVP_UNINSTALL 重启一次。")
+        print("       若曾启用 5GHz Wi-Fi、拨杆重映射或 4.9K/全幅合并采样，请在卸载前先在机内点「安全复位」，")
+        print("       或先用 SD 卡 ZVP_UNINSTALL 重启一次让插件自动还原 Backup 与 /setting/zvp/movie_snap.bin。")
+        print("       若旧版曾断电导致录像 Backup 残留，机内「设置 -> 设置复位 -> 相机设置复位」可彻底恢复。")
     return res.returncode
 
 
 def cmd_uninstall() -> int:
     print("正在执行插件彻底卸载：恢复原厂引导并清除私有配置、看门狗、日志与未映射插件...")
+    print("[重要] 若曾启用 4.9K 超采 / 全幅合并采样（hires/opengate），PC 端 --uninstall 不会运行插件回滚流程：")
+    print("       请先在机内点「安全复位」，或改用 SD 卡 ZVP_UNINSTALL 重启一次，由插件自动还原录像 Backup 后再卸载；")
+    print("       否则 /setting/zvp/movie_snap.bin 会被清除，残留录像 Backup 需在机内执行「相机设置复位」恢复。")
     rc = cmd_disable_preload()
     if rc != 0:
         return rc
@@ -1121,7 +1142,7 @@ def cmd_reboot(wait_sec: int = 30) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="ZV-E10 真机运行时探测与安装工具 (2.02 / 2.03)")
-    parser.add_argument("--lang", choices=["zh", "en", "vi", "ja", "th"], default="zh",
+    parser.add_argument("--lang", choices=["zh", "en", "vi", "ja", "th", "id", "tw"], default="zh",
                         help="选择默认 UI 语言版本 (zh=中文, en=英文, vi=越南语, ja=日语, th=泰语；未传 --so 时按顺序查找 build-arm* 与 build-release/)")
     parser.add_argument("--so", default=None, help="显式指定 .so 路径（例如从 GitHub Releases 下载的 libzve10plugin-{full,lite}-{zh,en,vi,ja,th}.so）")
     parser.add_argument("--cam-py", default=None, help="显式指定 camtool cam.py 路径 (默认自动查找)")

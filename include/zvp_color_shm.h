@@ -180,7 +180,7 @@ typedef struct zvp_color_shm {
     uint16_t pad0;
     uint32_t sampled_stock_lut_ptr;
     uint8_t sampled_stock_lut_en;
-    uint8_t pad1[3];
+    uint8_t pad1[3]; /* pad1[0]: 拍照(CAP)后短暂强制重刷 3D LUT 的 LiveView 帧倒计时 */
 
     /* Ping-Pong 双缓冲 */
     zvp_color_bank_t banks[2];
@@ -216,7 +216,7 @@ typedef struct zvp_color_shm {
     volatile uint8_t      coord_lut_refresh[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
     volatile uint8_t      coord_lut_dirty[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
     volatile uint8_t      coord_stock_lut_bytes[ZVP_COLOR_MAT_CACHE_TOTAL_CNT][5]; /* en, by, bc, mf, bh */
-    volatile uint8_t      coord_lut_pad[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+    volatile uint8_t      coord_lut_pad[ZVP_COLOR_MAT_CACHE_TOTAL_CNT]; /* 低4位: 当前 generation 已在提交槽位武装过的 uc_SRAM (0..3) 掩码 */
 
     /* 每个 coord_out 实例独立的 coef8 脏标记与原厂还原快照（防条件跳过帧残留） */
     volatile int16_t      coord_stock_coef8[ZVP_COLOR_MAT_CACHE_TOTAL_CNT][8];

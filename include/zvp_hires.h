@@ -223,6 +223,64 @@ typedef enum {
  */
 zvp_movie_spec_t zvp_hires_required_movie_spec(uint8_t hires_mode, uint8_t og_mode);
 
+/* ============================================================================
+ * 录像录制规格 Backup 快照（Issue #115 持久化回滚）
+ *
+ * 原厂录像格式 Backup 键一旦被 movie_sync 改写，必须保证在断电/拔电池/卸载后
+ * 仍能还原。快照带 magic/version/count/CRC32 持久化到 /setting/zvp/movie_snap.bin，
+ * 且只有磁盘上不存在有效快照时才允许从 Backup 重新抓取，防止把插件值误当原值。
+ * ========================================================================== */
+#define ZVP_MOVIE_SNAP_DIR         "/setting/zvp"
+#define ZVP_MOVIE_SNAP_PATH        "/setting/zvp/movie_snap.bin"
+#define ZVP_MOVIE_SNAP_MAGIC       0x5A564D53u /* "ZVMS" */
+#define ZVP_MOVIE_SNAP_VERSION     1u
+#define ZVP_MOVIE_SNAP_MAX_KEYS    24u
+
+typedef struct {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t  count;   /* 有效键数量，必须 <= ZVP_MOVIE_SNAP_MAX_KEYS */
+    uint8_t  dirty;   /* 1 = 插件预设可能已写入 Backup 且尚未还原 */
+    uint8_t  tv_sys;  /* 捕获时制式: 0=PAL, 1=NTSC */
+    uint8_t  reserved[3];
+    uint8_t  vals[ZVP_MOVIE_SNAP_MAX_KEYS];
+    uint8_t  valid[ZVP_MOVIE_SNAP_MAX_KEYS];
+    uint32_t crc32;   /* 覆盖 crc32 字段之前的全部字节 */
+} zvp_movie_snap_disk_t;
+
+uint32_t zvp_movie_snap_crc32(const void *data, size_t len);
+
+/**
+ * @brief 填充快照头、数据与 CRC32（其余字段清零）。
+ */
+void zvp_movie_snap_finalize(zvp_movie_snap_disk_t *snap,
+                             uint8_t count,
+                             uint8_t dirty,
+                             uint8_t tv_sys,
+                             const uint8_t *vals,
+                             const uint8_t *valid);
+
+/**
+ * @brief 修改 dirty 标志并重算 CRC32。
+ */
+void zvp_movie_snap_set_dirty(zvp_movie_snap_disk_t *snap, uint8_t dirty);
+
+/**
+ * @brief 校验读取长度、magic、version、count 与 CRC32。
+ */
+bool zvp_movie_snap_validate(const zvp_movie_snap_disk_t *snap, size_t read_len);
+
+/**
+ * @brief tv_sys 读取结果是否可信（读取成功且取值为 0/1）。
+ */
+bool zvp_movie_sync_tv_sys_valid(int tv_read_rc, uint8_t tv_sys);
+
+/**
+ * @brief 当前制式是否允许写入对应录制规格表。
+ *        目前仅 NTSC 表经过实机验证；PAL 无已验证表时拒绝写入 Backup。
+ */
+bool zvp_movie_sync_spec_allowed(bool is_ntsc, zvp_movie_spec_t spec);
+
 #ifdef __cplusplus
 }
 #endif

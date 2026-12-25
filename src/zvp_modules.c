@@ -1,3 +1,4 @@
+#include <string.h>
 #include "zvp_module.h"
 #include "zvp_runtime.h"
 #if ZVP_FEAT_PB_FOCUS
@@ -5,6 +6,16 @@
 #endif
 #if ZVP_ENABLE_RAW14_PATCH
 #include "zvp_raw14_patch.h"
+#endif
+#if ZVP_ENABLE_AWB_PATCH
+#include "zvp_awb_patch.h"
+#endif
+#if ZVP_FEAT_REC_LOCK
+#include "zvp_rec_lock.h"
+#endif
+#if ZVP_FEAT_WIFI_SHELL || ZVP_FEAT_CRAW
+#include "../src/hal/zvp_hal.h"
+#include <stdio.h>
 #endif
 
 /* ============================================================================
@@ -38,6 +49,7 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
         return;
     }
 
+    static uint64_t s_next_preview_retry_ms = 0u;
     bool need_restore = rt->lut_resume_pending;
     if (!need_restore &&
         (rt->last_lut_probe_ms == 0u || now < rt->last_lut_probe_ms ||
@@ -56,6 +68,9 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
         }
         rt->last_lut_restore_ms = now;
         bool was_resume_ev = rt->lut_resume_pending;
+        if (was_resume_ev) {
+            zvp_logf("[wake] lut restore begin hold=%d", rt->lut.preview_hold ? 1 : 0);
+        }
 
         int rc = 0;
 #if ZVP_FEAT_PALETTE
@@ -75,12 +90,21 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
 #endif
 
         bool kernel_ok = rt->lut.hook_installed && (rt->lut.last_apply_rc == 0);
+        if (was_resume_ev) {
+            zvp_logf("[wake] lut restore end rc=%d kernel_ok=%d preview=%d",
+                     rc, kernel_ok ? 1 : 0, rt->lut.last_preview.rc);
+        }
         if (kernel_ok) {
             rt->lut_resume_pending = false;
             if (rt->lut.last_preview.rc == 0) {
                 rt->lut_resume_retry_left = 0u;
-            } else if (rt->lut_resume_retry_left == 0u) {
-                rt->lut_resume_retry_left = 8u;
+                s_next_preview_retry_ms = 0u;
+            } else {
+                /* 唤醒后 viewUnified2.so 重建可能尚未就绪：静默窗口内仅挂起，窗口结束后再低频退避重试 */
+                if (rt->lut_resume_retry_left == 0u) {
+                    rt->lut_resume_retry_left = 6u;
+                }
+                s_next_preview_retry_ms = rt->lut.preview_hold ? 0u : (now + 1500u);
             }
             zvp_logf("[lut] %s自愈恢复 slot=%u (%s) pal=%d hook=%d preview=%d",
                      was_resume_ev ? "唤醒" : "巡检",
@@ -111,14 +135,25 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
         return;
     }
 
-    if (rt->lut_resume_retry_left > 0u &&
-        (rt->last_lut_restore_ms == 0u || now < rt->last_lut_restore_ms ||
-         (now - rt->last_lut_restore_ms) >= 400u)) {
+    /* 静默窗口内不消耗重试次数；窗口结束后以 1500ms 间隔低频重试，失败耗尽即放弃（保持 SHM 滤镜生效） */
+    if (rt->lut_resume_retry_left > 0u && !rt->lut.preview_hold &&
+        (s_next_preview_retry_ms == 0u || now >= s_next_preview_retry_ms)) {
         rt->last_lut_restore_ms = now;
-        if (zvp_lut_refresh_preview_only(&rt->lut) == 0) {
+        bool in_wake = (rt->wake_quiet_until_ms != 0u &&
+                        now < rt->wake_quiet_until_ms + 12000u);
+        if (in_wake) {
+            zvp_logf("[wake] preview retry begin left=%u", (unsigned)rt->lut_resume_retry_left);
+        }
+        int prc = zvp_lut_refresh_preview_only(&rt->lut);
+        if (in_wake) {
+            zvp_logf("[wake] preview retry end rc=%d", prc);
+        }
+        if (prc == 0) {
             rt->lut_resume_retry_left = 0u;
+            s_next_preview_retry_ms = 0u;
         } else {
             rt->lut_resume_retry_left--;
+            s_next_preview_retry_ms = (rt->lut_resume_retry_left > 0u) ? (now + 1500u) : 0u;
         }
     }
 }
@@ -542,39 +577,98 @@ static int mod_pose_init(zvp_runtime_t *rt, uint32_t c1_code)
     zvp_pose_platform_ops_t pops;
     zvp_bridge_init_pose_ops(&pops);
     (void)zvp_pose_init(&rt->pose, &pops);
+    rt->handled_pose_param_seq = __atomic_load_n(&rt->input.pose_param_adjust_seq, __ATOMIC_ACQUIRE);
+    rt->handled_pose_s1_seq    = __atomic_load_n(&rt->input.pose_shutter_s1_seq, __ATOMIC_ACQUIRE);
+    zvp_input_set_pose_runtime_flags(&rt->input, false,
+                                     rt->pose.cfg.rocker_switch != 0u,
+                                     rt->pose.cfg.param_fade != 0u);
     return 0;
 }
 
 static bool mod_pose_tick(zvp_runtime_t *rt, uint64_t now_ms,
                           bool *out_need_ui_refresh, bool *out_need_overlay_sync)
 {
-    (void)out_need_ui_refresh;
     if (!rt->pose.initialized) return false;
-    if (zvp_pose_poll_movie_recording(&rt->pose, now_ms)) {
-        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    bool ui_dirty = false;
+    bool overlay_dirty = false;
+
+    /* 1. 消费 W/T 变焦拨杆无冲突顺序切姿增量（选项 A，零占 32 位 act_mask） */
+    int32_t step = __atomic_exchange_n(&rt->input.pose_step_delta, 0, __ATOMIC_ACQ_REL);
+    if (step != 0 && zvp_pose_is_active(&rt->pose)) {
+        if (zvp_pose_cycle_item(&rt->pose, (int)step) == 0) {
+            (void)zvp_pose_clear_param_fade(&rt->pose);
+            zvp_pose_show_toast(&rt->pose, now_ms);
+            zvp_runtime_save_prefs();
+            ui_dirty = true;
+            overlay_dirty = true;
+        }
     }
+
+    /* 2. 消费调参淡出 15% 与 S1 半按即时恢复信号 */
+    uint32_t cur_pseq = __atomic_load_n(&rt->input.pose_param_adjust_seq, __ATOMIC_ACQUIRE);
+    if (cur_pseq != rt->handled_pose_param_seq) {
+        rt->handled_pose_param_seq = cur_pseq;
+        if (zvp_pose_notify_param_adjust(&rt->pose, now_ms)) {
+            overlay_dirty = true;
+        }
+    }
+    uint32_t cur_s1 = __atomic_load_n(&rt->input.pose_shutter_s1_seq, __ATOMIC_ACQUIRE);
+    if (cur_s1 != rt->handled_pose_s1_seq) {
+        rt->handled_pose_s1_seq = cur_s1;
+        if (zvp_pose_clear_param_fade(&rt->pose)) {
+            overlay_dirty = true;
+        }
+    }
+
+    /* 3. 周期驱动：录像状态 + 重力朝向 300ms 防抖自动旋屏 + 1.8s 淡出到期 + 1.2s 胶囊到期 */
+    if (zvp_pose_tick(&rt->pose, now_ms)) {
+        overlay_dirty = true;
+    }
+
+    if (ui_dirty && out_need_ui_refresh) *out_need_ui_refresh = true;
+    if (overlay_dirty && out_need_overlay_sync) *out_need_overlay_sync = true;
     return false;
+}
+
+static bool mod_pose_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    if (!rt->pose.initialized) return false;
+    if (__atomic_load_n(&rt->input.pose_step_delta, __ATOMIC_ACQUIRE) != 0) return true;
+    if (__atomic_load_n(&rt->input.pose_param_adjust_seq, __ATOMIC_ACQUIRE) != rt->handled_pose_param_seq) return true;
+    if (__atomic_load_n(&rt->input.pose_shutter_s1_seq, __ATOMIC_ACQUIRE) != rt->handled_pose_s1_seq) return true;
+    return zvp_pose_is_active(&rt->pose) &&
+           (rt->pose.toast_visible || rt->pose.param_faded || rt->pose.gravity_cand_exif != 0u);
 }
 
 static void mod_pose_power_quiesce(zvp_runtime_t *rt)
 {
     zvp_pose_on_power_quiesce(&rt->pose);
+    zvp_input_set_pose_runtime_flags(&rt->input, false,
+                                     rt->pose.cfg.rocker_switch != 0u,
+                                     rt->pose.cfg.param_fade != 0u);
 }
 
 static int mod_pose_reset_factory(zvp_runtime_t *rt)
 {
-    return zvp_pose_reset_factory(&rt->pose);
+    int rc = zvp_pose_reset_factory(&rt->pose);
+    zvp_input_set_pose_runtime_flags(&rt->input, false,
+                                     rt->pose.cfg.rocker_switch != 0u,
+                                     rt->pose.cfg.param_fade != 0u);
+    return rc;
 }
 
 static void mod_pose_shutdown(zvp_runtime_t *rt)
 {
     zvp_pose_shutdown(&rt->pose);
+    zvp_input_set_pose_runtime_flags(&rt->input, false, false, false);
 }
 
 static const zvp_module_t k_mod_pose = {
     .name             = "pose_guide",
     .init             = mod_pose_init,
     .tick             = mod_pose_tick,
+    .needs_fast_tick  = mod_pose_needs_fast_tick,
     .on_power_quiesce = mod_pose_power_quiesce,
     .reset_factory    = mod_pose_reset_factory,
     .shutdown         = mod_pose_shutdown,
@@ -594,8 +688,36 @@ static int mod_wifi_init(zvp_runtime_t *rt, uint32_t c1_code)
 static bool mod_wifi_tick(zvp_runtime_t *rt, uint64_t now_ms,
                           bool *out_need_ui_refresh, bool *out_need_overlay_sync)
 {
-    (void)now_ms;
     (void)out_need_overlay_sync;
+    bool share_active = false;
+#if ZVP_FEAT_FILE_SHARE
+    share_active = rt->share.desired_enabled ||
+                   rt->share.state == ZVP_SHARE_STARTING ||
+                   rt->share.state == ZVP_SHARE_READY;
+#endif
+    if (rt->wifi.enabled && rt->wifi.armed_only && share_active) {
+        zvp_wifi5g_state_t prev_st = rt->wifi.state;
+        (void)zvp_wifi5g_activate_if_armed(&rt->wifi);
+        if (rt->wifi.state != prev_st && rt->ui.built && out_need_ui_refresh) {
+            *out_need_ui_refresh = true;
+        }
+        return false;
+    }
+    bool need_poll = !rt->wifi.backup_initialized ||
+                     (rt->wifi.enabled &&
+                      (rt->wifi.armed_only ||
+                       rt->wifi.state == ZVP_PATCH_WAIT_NETSVC ||
+                       !rt->wifi.net_patched || !rt->wifi.caution_patched));
+    if (!need_poll) {
+        return false;
+    }
+    /* 按需待命时每 2.0s 轻量探测 libNetService.so 是否加载；激活后等待补丁时每 1.5s 节流 */
+    uint64_t interval_ms = rt->wifi.armed_only ? 2000u : 1500u;
+    if (rt->wifi.last_poll_ms != 0u && now_ms >= rt->wifi.last_poll_ms &&
+        (now_ms - rt->wifi.last_poll_ms) < interval_ms) {
+        return false;
+    }
+    rt->wifi.last_poll_ms = now_ms;
     zvp_wifi5g_state_t prev_st = rt->wifi.state;
     zvp_wifi5g_poll(&rt->wifi);
     if (rt->wifi.state != prev_st && rt->ui.built && out_need_ui_refresh) {
@@ -604,26 +726,121 @@ static bool mod_wifi_tick(zvp_runtime_t *rt, uint64_t now_ms,
     return false;
 }
 
-static bool mod_wifi_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
-{
-    (void)now_ms;
-    return rt->wifi.enabled &&
-           (rt->wifi.state == ZVP_PATCH_WAIT_NETSVC || !rt->wifi.net_patched || !rt->wifi.caution_patched);
-}
-
 static const zvp_module_t k_mod_wifi = {
-    .name            = "wifi5g",
-    .init            = mod_wifi_init,
-    .tick            = mod_wifi_tick,
-    .needs_fast_tick = mod_wifi_needs_fast_tick,
+    .name          = "wifi5g",
+    .init          = mod_wifi_init,
+    .tick          = mod_wifi_tick,
 };
 #endif /* ZVP_FEAT_WIFI5G */
+
+#if ZVP_FEAT_FILE_SHARE
+extern bool zvp_ui_share_subpage_is_open(void);
+static int mod_share_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_share_platform_ops_t ops;
+    memset(&ops, 0, sizeof(ops));
+#if !defined(ZVP_HOST_TEST)
+    (void)zvp_bridge_init_share_ops(&ops);
+#endif
+    zvp_share_init(&rt->share, &ops);
+    (void)zvp_share_load_config(&rt->share);
+    return 0;
+}
+
+static bool mod_share_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                           bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_overlay_sync;
+#if !defined(ZVP_HOST_TEST)
+    if (rt->share.state == ZVP_SHARE_OFF && !rt->share.desired_enabled && !rt->share.busy) {
+        zvp_share_plat_on_resume();
+    }
+#endif
+    bool sub_open = false;
+#if !defined(ZVP_HOST_TEST)
+    sub_open = zvp_ui_share_subpage_is_open();
+#endif
+    if (!rt->share.busy && !rt->share.http_running && !rt->share.ftp_uploading && !sub_open) {
+        return false;
+    }
+    static uint64_t s_last_share_ui_ms = 0u;
+    if (rt->ui.built && rt->input.menu_visible && now_ms - s_last_share_ui_ms >= 400u) {
+        s_last_share_ui_ms = now_ms;
+        if (out_need_ui_refresh) *out_need_ui_refresh = true;
+    }
+    return false;
+}
+
+static void mod_share_on_resume(zvp_runtime_t *rt, const char *reason)
+{
+    (void)rt;
+    (void)reason;
+#if !defined(ZVP_HOST_TEST)
+    zvp_share_plat_on_resume();
+#endif
+}
+
+static void mod_share_power_quiesce(zvp_runtime_t *rt)
+{
+    bool need_cleanup = (rt->share.state != ZVP_SHARE_OFF) ||
+                        rt->share.desired_enabled ||
+                        rt->share.busy;
+#if !defined(ZVP_HOST_TEST)
+    if (!need_cleanup) {
+        need_cleanup = zvp_share_plat_is_wifi_active();
+    }
+#endif
+    if (need_cleanup) {
+#if !defined(ZVP_HOST_TEST)
+        zvp_share_plat_quiesce();
+#endif
+        /* 仅重置运行态，保留 cfg 与 ops，避免休眠临界路径发生 memset 或重读闪存 share.ini */
+        zvp_share_mark_quiesced(&rt->share);
+    }
+}
+
+static int mod_share_reset_factory(zvp_runtime_t *rt)
+{
+#if !defined(ZVP_HOST_TEST)
+    /* 先回收异步 worker 线程、停服务并下电 Wi-Fi，再复位状态与删除 share.ini，避免与后台线程并发竞争 */
+    zvp_share_plat_shutdown();
+#endif
+    return zvp_share_full_reset(&rt->share);
+}
+
+static void mod_share_shutdown(zvp_runtime_t *rt)
+{
+    (void)rt;
+#if !defined(ZVP_HOST_TEST)
+    zvp_share_plat_shutdown();
+#endif
+}
+
+static const zvp_module_t k_mod_share = {
+    .name             = "file_share",
+    .init             = mod_share_init,
+    .tick             = mod_share_tick,
+    .on_resume        = mod_share_on_resume,
+    .on_power_quiesce = mod_share_power_quiesce,
+    .reset_factory    = mod_share_reset_factory,
+    .shutdown         = mod_share_shutdown,
+};
+#endif /* ZVP_FEAT_FILE_SHARE */
+
+static int mod_recovery_post_success(void *user_data)
+{
+    (void)user_data;
+    zvp_runtime_reset_prefs();
+    return 0;
+}
 
 static int mod_recovery_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
     zvp_recovery_init(&rt->rec);
     zvp_recovery_set_full_reset_cb(&rt->rec, zvp_runtime_full_reset_cb, rt);
+    zvp_recovery_set_post_success_cb(&rt->rec, mod_recovery_post_success, rt);
     return 0;
 }
 
@@ -744,7 +961,8 @@ static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
                          bool *out_need_ui_refresh, bool *out_need_overlay_sync)
 {
     (void)out_need_ui_refresh;
-    (void)out_need_overlay_sync;
+    /* 唤醒静默窗口：窗口内暂缓 viewUnified2 原生预览调用（胶片包围早退前设置，避免残留） */
+    rt->lut.preview_hold = (now_ms < rt->wake_quiet_until_ms);
 #if ZVP_FEAT_FILM_BRACKET
     /* 胶片包围临时切槽期间：SHM 与硬件参数由包围状态机接管，
      * 跳过看门狗自愈与调色盘同步，防止用 active_sel 的包覆盖当前临时槽位 */
@@ -753,6 +971,37 @@ static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
     }
 #endif
     process_lut_resume_and_watchdog(rt, now_ms);
+
+    /* 滤镜槽位/画布就绪/回放状态变化时同步刷新左下角滤镜名浮窗 */
+    static uint32_t s_prev_badge_sel = 0xFFFFFFFFu;
+    static bool s_prev_badge_canvas = false;
+    uint32_t cur_sel = rt->lut.active_sel;
+    bool cur_canvas = rt->bridge.canvas_ready;
+    if (s_prev_badge_sel != cur_sel || (cur_canvas && !s_prev_badge_canvas && cur_sel > 0u)) {
+        s_prev_badge_sel = cur_sel;
+        if (out_need_overlay_sync) {
+            *out_need_overlay_sync = true;
+        }
+    }
+    s_prev_badge_canvas = cur_canvas;
+
+    static bool s_prev_pb_active = false;
+    bool cur_pb = rt->input.playback_active;
+    if (s_prev_pb_active != cur_pb) {
+        if (out_need_overlay_sync) {
+            *out_need_overlay_sync = true;
+        }
+        if (s_prev_pb_active && !cur_pb) {
+            /* 退出回放/检视回到取景时，精准补刷 3 帧 3D LUT DMA（不受自动检视时长限制） */
+            __atomic_store_n(&rt->lut_rearm_pending, true, __ATOMIC_RELEASE);
+        }
+        s_prev_pb_active = cur_pb;
+    }
+
+    if (__atomic_exchange_n(&rt->lut_rearm_pending, false, __ATOMIC_ACQ_REL) &&
+        !zvp_runtime_is_power_quiescing() && !cur_pb) {
+        (void)zvp_lut_rearm_live_lut3d(&rt->lut);
+    }
 
 #if ZVP_FEAT_ZOOM_LEVER
     /* 虚拟模式拨盘转动/吸附动画期间推迟落盘，避免闪存写入拉低拨轮帧率 */
@@ -806,9 +1055,9 @@ static bool mod_lut_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
 {
     (void)now_ms;
 #if ZVP_FEAT_PALETTE
-    return rt->lut.cfg_dirty || rt->pal_prefs_dirty_ms != 0u;
+    return rt->lut.cfg_dirty || rt->lut_rearm_pending || rt->pal_prefs_dirty_ms != 0u;
 #else
-    return rt->lut.cfg_dirty;
+    return rt->lut.cfg_dirty || rt->lut_rearm_pending;
 #endif
 }
 
@@ -822,7 +1071,7 @@ static void mod_lut_resume(zvp_runtime_t *rt, const char *reason)
 #endif
     if (rt->lut.active_sel > 0u || pal_active) {
         rt->lut_resume_pending = true;
-        rt->lut_resume_retry_left = 8u;
+        rt->lut_resume_retry_left = 6u;
         rt->last_lut_probe_ms = 0u;
     }
 }
@@ -831,7 +1080,9 @@ static int mod_lut_reset_factory(zvp_runtime_t *rt)
 {
     rt->lut_cfg_dirty_ms = 0u;
     rt->lut_resume_pending = false;
+    rt->lut_rearm_pending = false;
     rt->lut_resume_retry_left = 0u;
+    rt->lut.preview_hold = false;
     rt->last_lut_probe_ms = 0u;
     rt->last_lut_restore_ms = 0u;
 #if ZVP_FEAT_PALETTE
@@ -972,9 +1223,9 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     zvp_input_set_pose_edge_swipe_enabled(&rt->input, true);
     zvp_input_set_skip_sq_enabled(&rt->input, false);
 #if ZVP_FEAT_PALETTE
-    zvp_input_set_fn_long_enabled(&rt->input, true);
+    zvp_input_set_fn_long_mode(&rt->input, ZVP_FN_LONG_PALETTE);
 #else
-    zvp_input_set_fn_long_enabled(&rt->input, false);
+    zvp_input_set_fn_long_mode(&rt->input, ZVP_FN_LONG_OFF);
 #endif
     /* 虚拟模式拨盘：恢复默认（W 逆时针 / T 顺时针、中央键长按交还原厂） */
     rt->input.dial_reverse = false;
@@ -995,16 +1246,7 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
 #if ZVP_ENABLE_RAW14_PATCH
 static int mod_raw14_patch_reset_factory(zvp_runtime_t *rt)
 {
-    zvp_raw14_config_t factory = {
-        .enabled        = 0u,
-        .mech_single    = 1u,
-        .mech_burst     = 0u,
-        .mech_bracket   = 0u,
-        .silent_single  = 0u,
-        .silent_burst   = 0u,
-        .silent_bracket = 0u,
-    };
-    rt->raw14 = factory;
+    zvp_raw14_patch_defaults(&rt->raw14);
     (void)zvp_raw14_patch_restore();
     return 0;
 }
@@ -1022,6 +1264,99 @@ static const zvp_module_t k_mod_raw14_patch = {
 };
 #endif /* ZVP_ENABLE_RAW14_PATCH */
 
+#if ZVP_ENABLE_AWB_PATCH
+static int mod_awb_patch_reset_factory(zvp_runtime_t *rt)
+{
+    rt->awb_opt_enabled = false;
+    (void)zvp_awb_patch_restore();
+    return 0;
+}
+
+static void mod_awb_patch_shutdown(zvp_runtime_t *rt)
+{
+    (void)rt;
+    (void)zvp_awb_patch_restore();
+}
+
+static const zvp_module_t k_mod_awb_patch = {
+    .name          = "awbpatch",
+    .reset_factory = mod_awb_patch_reset_factory,
+    .shutdown      = mod_awb_patch_shutdown,
+};
+#endif /* ZVP_ENABLE_AWB_PATCH */
+
+#if ZVP_FEAT_REC_LOCK
+static int mod_rec_lock_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_rec_lock_ops_t rops;
+    zvp_bridge_init_rec_lock_ops(&rops);
+    rt->handled_awb_lock_seq = __atomic_load_n(&rt->input.awb_lock_toggle_seq, __ATOMIC_ACQUIRE);
+    return zvp_rec_lock_init(&rt->rec_lock, &rops);
+}
+
+static bool mod_rec_lock_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                              bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_ui_refresh;
+    if (zvp_runtime_is_power_quiescing()) {
+        return false;
+    }
+    bool overlay_dirty = false;
+    uint32_t cur_seq = __atomic_load_n(&rt->input.awb_lock_toggle_seq, __ATOMIC_ACQUIRE);
+    if (cur_seq != rt->handled_awb_lock_seq) {
+        rt->handled_awb_lock_seq = cur_seq;
+        if (rt->guard_cleared) {
+            bool prev_vis = zvp_rec_lock_is_awb_locked(&rt->rec_lock);
+            (void)zvp_rec_lock_toggle_manual_awb(&rt->rec_lock, now_ms);
+            if (zvp_rec_lock_is_awb_locked(&rt->rec_lock) != prev_vis) {
+                overlay_dirty = true;
+            }
+        }
+    }
+    if (zvp_rec_lock_tick(&rt->rec_lock, now_ms, rt->guard_cleared)) {
+        overlay_dirty = true;
+    }
+    if (overlay_dirty && out_need_overlay_sync) {
+        *out_need_overlay_sync = true;
+    }
+    return false;
+}
+
+static bool mod_rec_lock_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    uint32_t cur_seq = __atomic_load_n(&rt->input.awb_lock_toggle_seq, __ATOMIC_ACQUIRE);
+    return cur_seq != rt->handled_awb_lock_seq ||
+           zvp_rec_lock_needs_fast_tick(&rt->rec_lock);
+}
+
+static void mod_rec_lock_power_quiesce(zvp_runtime_t *rt)
+{
+    zvp_rec_lock_release_all(&rt->rec_lock, zvp_monotonic_ms(), "power_quiesce");
+}
+
+static int mod_rec_lock_reset_factory(zvp_runtime_t *rt)
+{
+    return zvp_rec_lock_reset_factory(&rt->rec_lock, zvp_monotonic_ms());
+}
+
+static void mod_rec_lock_shutdown(zvp_runtime_t *rt)
+{
+    zvp_rec_lock_shutdown(&rt->rec_lock, zvp_monotonic_ms());
+}
+
+static const zvp_module_t k_mod_rec_lock = {
+    .name             = "rec_lock",
+    .init             = mod_rec_lock_init,
+    .tick             = mod_rec_lock_tick,
+    .needs_fast_tick  = mod_rec_lock_needs_fast_tick,
+    .on_power_quiesce = mod_rec_lock_power_quiesce,
+    .reset_factory    = mod_rec_lock_reset_factory,
+    .shutdown         = mod_rec_lock_shutdown,
+};
+#endif /* ZVP_FEAT_REC_LOCK */
+
 static const zvp_module_t k_mod_input = {
     .name            = "input",
     .init            = mod_input_init,
@@ -1029,7 +1364,133 @@ static const zvp_module_t k_mod_input = {
     .reset_factory   = mod_input_reset_factory,
 };
 
+#if ZVP_FEAT_CRAW
+static int mod_craw_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_craw_platform_ops_t craw_ops;
+    zvp_bridge_init_craw_ops(&craw_ops);
+    zvp_craw_init(&rt->craw, &craw_ops);
+    zvp_usb_rec_init(&rt->usb_rec, craw_ops.log_msg);
+    zvp_usb_rec_attach_craw(&rt->usb_rec, &rt->craw);
+    zvp_usb_host_probe_init(&rt->usb_host_probe);
+    return 0;
+}
+
+static bool mod_craw_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                          bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_overlay_sync;
+    if (rt->craw.liro_installed &&
+        (rt->ui.active_page == ZVP_PAGE_IMAGING || rt->craw.mode != ZVP_CRAW_LIRO_BYPASS)) {
+        uint32_t prev_wseq = rt->craw.shm_snap.write_seq;
+        uint32_t prev_rec  = rt->craw.shm_snap.rec_state;
+        (void)zvp_craw_poll_telemetry(&rt->craw, now_ms);
+        if (rt->ui.built && rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_IMAGING &&
+            (prev_wseq != rt->craw.shm_snap.write_seq || prev_rec != rt->craw.shm_snap.rec_state)) {
+            if (out_need_ui_refresh) *out_need_ui_refresh = true;
+        }
+    }
+    (void)zvp_usb_rec_poll(&rt->usb_rec, now_ms, rt->craw.total_slots, rt->craw.frame_bytes);
+    return false;
+}
+
+static bool mod_craw_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return rt->craw.liro_installed &&
+           (rt->ui.active_page == ZVP_PAGE_IMAGING || rt->craw.mode != ZVP_CRAW_LIRO_BYPASS);
+}
+
+static int mod_craw_reset_factory(zvp_runtime_t *rt)
+{
+    int rc = zvp_craw_shutdown(&rt->craw);
+    zvp_usb_rec_shutdown(&rt->usb_rec);
+    return rc;
+}
+
+static void mod_craw_shutdown(zvp_runtime_t *rt)
+{
+    (void)zvp_craw_shutdown(&rt->craw);
+    zvp_usb_rec_shutdown(&rt->usb_rec);
+}
+
+static const zvp_module_t k_mod_craw = {
+    .name             = "craw",
+    .init             = mod_craw_init,
+    .tick             = mod_craw_tick,
+    .needs_fast_tick  = mod_craw_needs_fast_tick,
+    .reset_factory    = mod_craw_reset_factory,
+    .shutdown         = mod_craw_shutdown,
+};
+#endif /* ZVP_FEAT_CRAW */
+
+#if ZVP_FEAT_WIFI_SHELL
+#define ZVP_WIFI_SHELL_AUTO_FLAG "/log/zvp_wifi_shell.auto"
+
+static int mod_wifi_shell_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_wifi_shell_init(&rt->wifi_shell, ZVP_WIFI_SHELL_DEFAULT_PORT, zvp_hal_log_msg);
+    zvp_wifi_shell_set_sd_reader(&rt->wifi_shell, zvp_bridge_read_sd_file);
+    if (zvp_hal_file_exists(ZVP_WIFI_SHELL_AUTO_FLAG) ||
+        zvp_hal_file_exists("B:/zvp_wifi_shell.auto") ||
+        zvp_hal_file_exists("A:/zvp_wifi_shell.auto")) {
+        int rc = zvp_wifi_shell_set_enabled(&rt->wifi_shell, true);
+        zvp_logf("[wifi_shell] boot auto-enable rc=%d", rc);
+    }
+    return 0;
+}
+
+static bool mod_wifi_shell_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                                bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_overlay_sync;
+    static uint8_t  s_prev_state = 0xFFu;
+    static uint8_t  s_prev_net   = 0xFFu;
+    static uint32_t s_prev_cmds  = 0u;
+    static char     s_prev_ip[32] = {0};
+
+    zvp_wifi_shell_poll(&rt->wifi_shell, now_ms);
+    if (rt->ui.built && rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_SYSTEM) {
+        if (s_prev_state != rt->wifi_shell.state ||
+            s_prev_net   != rt->wifi_shell.net_mode ||
+            s_prev_cmds  != rt->wifi_shell.cmds_served ||
+            strcmp(s_prev_ip, rt->wifi_shell.local_ip) != 0) {
+            s_prev_state = rt->wifi_shell.state;
+            s_prev_net   = rt->wifi_shell.net_mode;
+            s_prev_cmds  = rt->wifi_shell.cmds_served;
+            snprintf(s_prev_ip, sizeof(s_prev_ip), "%s", rt->wifi_shell.local_ip);
+            if (out_need_ui_refresh) *out_need_ui_refresh = true;
+        }
+    }
+    return false;
+}
+
+static int mod_wifi_shell_reset_factory(zvp_runtime_t *rt)
+{
+    (void)zvp_hal_remove_file(ZVP_WIFI_SHELL_AUTO_FLAG);
+    return zvp_wifi_shell_set_enabled(&rt->wifi_shell, false);
+}
+
+static void mod_wifi_shell_shutdown(zvp_runtime_t *rt)
+{
+    zvp_wifi_shell_shutdown(&rt->wifi_shell);
+}
+
+static const zvp_module_t k_mod_wifi_shell = {
+    .name          = "wifi_shell",
+    .init          = mod_wifi_shell_init,
+    .tick          = mod_wifi_shell_tick,
+    .reset_factory = mod_wifi_shell_reset_factory,
+    .shutdown      = mod_wifi_shell_shutdown,
+};
+#endif /* ZVP_FEAT_WIFI_SHELL */
+
 static const zvp_module_t *const k_modules[] = {
+#if ZVP_FEAT_CRAW
+    &k_mod_craw,
+#endif
 #if ZVP_FEAT_HIRES
     &k_mod_hires,
     &k_mod_opengate,
@@ -1058,6 +1519,12 @@ static const zvp_module_t *const k_modules[] = {
 #if ZVP_FEAT_WIFI5G
     &k_mod_wifi,
 #endif
+#if ZVP_FEAT_WIFI_SHELL
+    &k_mod_wifi_shell,
+#endif
+#if ZVP_FEAT_FILE_SHARE
+    &k_mod_share,
+#endif
     &k_mod_recovery,
 #if ZVP_FEAT_SOUND
     &k_mod_sound,
@@ -1073,6 +1540,12 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_ENABLE_RAW14_PATCH
     &k_mod_raw14_patch,
+#endif
+#if ZVP_ENABLE_AWB_PATCH
+    &k_mod_awb_patch,
+#endif
+#if ZVP_FEAT_REC_LOCK
+    &k_mod_rec_lock,
 #endif
     &k_mod_input,
 };

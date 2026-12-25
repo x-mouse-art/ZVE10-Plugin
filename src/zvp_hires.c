@@ -446,7 +446,7 @@ void zvp_hires_init(zvp_hires_ctx_t *ctx, const zvp_hires_platform_ops_t *ops)
     ctx->last_err = ZVP_HIRES_ERR_NONE;
     ctx->last_err_site = -1;
     snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-             ZVP_TR("未开启 · 保持原厂状态", "Off · Stock", "Tắt · Gốc", "切 · 純正設定を維持", "ปิด · ใช้ค่าเดิม"));
+             ZVP_TR("未开启 · 保持原厂状态", "Off · Stock", "Tắt · Gốc", "切 · 純正設定を維持", "ปิด · ใช้ค่าเดิม", "Mati · Bawaan", "未開啟 · 保持原廠狀態"));
     ctx->initialized = true;
     __atomic_store_n(&s_active_hires_ctx, ctx, __ATOMIC_RELEASE);
     if (ctx->ops.find_module_base && ctx->ops.read_mem && ctx->ops.write_mem) {
@@ -549,7 +549,7 @@ static void hires_format_status(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
 {
     if (mode == ZVP_HIRES_MODE_OFF) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("已关闭 · 已恢复原厂参数", "Off · Stock restored", "Tắt · Khôi phục gốc", "切 · 純正パラメータ復元済", "ปิด · คืนค่าเดิมแล้ว"));
+                 ZVP_TR("已关闭 · 已恢复原厂参数", "Off · Stock restored", "Tắt · Khôi phục gốc", "切 · 純正パラメータ復元済", "ปิด · คืนค่าเดิมแล้ว", "Mati · Bawaan pulih", "已關閉 · 已恢復原廠引數"));
         return;
     }
     hires_mode_desc_t d;
@@ -559,13 +559,13 @@ static void hires_format_status(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
     static const char *const k_rate_s[4] = { "50M", "100M", "150M", "200M" };
     if (!d.is_hd && d.is_4k_out) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("已开启 4K 8bit 420 150M (5/%u)", "Active 4K 8bit 420 150M (5/%u)", "Bật 4K 8b 420 150M (5/%u)", "有効 4K 8bit 420 150M (5/%u)", "เปิด 4K 8bit 420 150M (5/%u)"),
+                 ZVP_TR("已开启 4K 8bit 420 150M (5/%u)", "Active 4K 8bit 420 150M (5/%u)", "Bật 4K 8b 420 150M (5/%u)", "有効 4K 8bit 420 150M (5/%u)", "เปิด 4K 8bit 420 150M (5/%u)", "Aktif 4K 8bit 420 150M (5/%u)", "已開啟 4K 8bit 420 150M (5/%u)"),
                  (unsigned)ZVP_HIRES_SITE_COUNT);
         return;
     }
     const char *tag = d.is_hd ? "HD" : "1080p";
     snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-             ZVP_TR("已开启 %s %ubit %s %s", "Active %s %ubit %s %s", "Bật %s %ub %s %s", "有効 %s %ubit %s %s", "เปิด %s %ubit %s %s"),
+             ZVP_TR("已开启 %s %ubit %s %s", "Active %s %ubit %s %s", "Bật %s %ub %s %s", "有効 %s %ubit %s %s", "เปิด %s %ubit %s %s", "Aktif %s %ubit %s %s", "已開啟 %s %ubit %s %s"),
              tag,
              d.is_10b ? 10u : 8u,
              d.is_422 ? "422" : "420",
@@ -581,7 +581,7 @@ int zvp_hires_set_mode(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
         ctx->last_err = ZVP_HIRES_ERR_NO_OPS;
         ctx->last_err_site = -1;
         snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-                 ZVP_TR("内存读写接口未就绪", "Phys I/O not ready", "I/O vật lý chưa sẵn sàng", "物理メモリI/O未準備", "I/O หน่วยความจำไม่พร้อม"));
+                 ZVP_TR("内存读写接口未就绪", "Phys I/O not ready", "I/O vật lý chưa sẵn sàng", "物理メモリI/O未準備", "I/O หน่วยความจำไม่พร้อม", "Phys I/O belum siap", "記憶體讀寫介面未就緒"));
         return -ENODEV;
     }
 
@@ -589,7 +589,7 @@ int zvp_hires_set_mode(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
         ctx->last_err = ZVP_HIRES_ERR_ORIL_HDR;
         ctx->last_err_site = -1;
         snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-                 ZVP_TR("ORIL 版本指纹不匹配，已拒写", "ORIL mismatch, aborted", "Sai ORIL, đã dừng", "ORIL 不一致のため中止", "ORIL ไม่ตรง ยกเลิก"));
+                 ZVP_TR("ORIL 版本指纹不匹配，已拒写", "ORIL mismatch, aborted", "Sai ORIL, đã dừng", "ORIL 不一致のため中止", "ORIL ไม่ตรง ยกเลิก", "ORIL tidak cocok, batal", "ORIL 版本指紋不匹配，已拒寫"));
         return -EINVAL;
     }
 
@@ -610,7 +610,7 @@ int zvp_hires_set_mode(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
             ctx->last_err = ZVP_HIRES_ERR_PREFLIGHT;
             ctx->last_err_site = (int32_t)i;
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     ZVP_TR("预检字节不匹配 (#%d)，已拒写", "Preflight mismatch (#%d)", "Sai dữ liệu ban đầu (#%d)", "事前検証不一致 (#%d)", "ตรวจสอบไม่ผ่าน (#%d)"),
+                     ZVP_TR("预检字节不匹配 (#%d)，已拒写", "Preflight mismatch (#%d)", "Sai dữ liệu ban đầu (#%d)", "事前検証不一致 (#%d)", "ตรวจสอบไม่ผ่าน (#%d)", "Preflight gagal (#%d)", "預檢位元組不匹配 (#%d)，已拒寫"),
                      (int)i);
             return -EFAULT;
         }
@@ -640,8 +640,8 @@ int zvp_hires_set_mode(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
             ctx->last_err_site = (int32_t)i;
             ctx->last_written = written;
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     rb_ok ? ZVP_TR("写入校验失败 (#%u)，已回滚", "Write fail (#%u), rolled back", "Lỗi ghi (#%u), đã hoàn tác", "書込検証失敗 (#%u)・復元済", "เขียนพลาด (#%u) คืนค่าแล้ว")
-                           : ZVP_TR("写入与回滚失败 (#%u)", "Write & rollback fail (#%u)", "Lỗi ghi và hoàn tác (#%u)", "書込および復元失敗 (#%u)", "เขียนและคืนค่าพลาด (#%u)"),
+                     rb_ok ? ZVP_TR("写入校验失败 (#%u)，已回滚", "Write fail (#%u), rolled back", "Lỗi ghi (#%u), đã hoàn tác", "書込検証失敗 (#%u)・復元済", "เขียนพลาด (#%u) คืนค่าแล้ว", "Gagal tulis (#%u), dipulih", "寫入校驗失敗 (#%u)，已回滾")
+                           : ZVP_TR("写入与回滚失败 (#%u)", "Write & rollback fail (#%u)", "Lỗi ghi và hoàn tác (#%u)", "書込および復元失敗 (#%u)", "เขียนและคืนค่าพลาด (#%u)", "Gagal tulis & pulih (#%u)", "寫入與回滾失敗 (#%u)"),
                      (unsigned)i);
             return wrc;
         }
@@ -854,4 +854,83 @@ zvp_movie_spec_t zvp_hires_required_movie_spec(uint8_t hires_mode, uint8_t og_mo
         return ZVP_MOVIE_SPEC_HD_30P;
     }
     return ZVP_MOVIE_SPEC_STOCK;
+}
+
+/* ============================================================================
+ * 录像录制规格 Backup 快照序列化 / 校验（Issue #115）
+ * ========================================================================== */
+
+uint32_t zvp_movie_snap_crc32(const void *data, size_t len)
+{
+    const uint8_t *p = (const uint8_t *)data;
+    uint32_t c = ~0u;
+    for (size_t i = 0u; i < len; ++i) {
+        c ^= p[i];
+        for (uint32_t j = 0u; j < 8u; ++j) {
+            c = (c >> 1) ^ ((0u - (c & 1u)) & 0xedb88320u);
+        }
+    }
+    return ~c;
+}
+
+void zvp_movie_snap_finalize(zvp_movie_snap_disk_t *snap,
+                             uint8_t count,
+                             uint8_t dirty,
+                             uint8_t tv_sys,
+                             const uint8_t *vals,
+                             const uint8_t *valid)
+{
+    if (!snap) {
+        return;
+    }
+    memset(snap, 0, sizeof(*snap));
+    snap->magic = ZVP_MOVIE_SNAP_MAGIC;
+    snap->version = (uint16_t)ZVP_MOVIE_SNAP_VERSION;
+    snap->count = (count <= ZVP_MOVIE_SNAP_MAX_KEYS) ? count : (uint8_t)ZVP_MOVIE_SNAP_MAX_KEYS;
+    snap->dirty = dirty ? 1u : 0u;
+    snap->tv_sys = tv_sys;
+    if (vals) {
+        memcpy(snap->vals, vals, snap->count);
+    }
+    if (valid) {
+        memcpy(snap->valid, valid, snap->count);
+    }
+    snap->crc32 = zvp_movie_snap_crc32(snap, offsetof(zvp_movie_snap_disk_t, crc32));
+}
+
+void zvp_movie_snap_set_dirty(zvp_movie_snap_disk_t *snap, uint8_t dirty)
+{
+    if (!snap) {
+        return;
+    }
+    snap->dirty = dirty ? 1u : 0u;
+    snap->crc32 = zvp_movie_snap_crc32(snap, offsetof(zvp_movie_snap_disk_t, crc32));
+}
+
+bool zvp_movie_snap_validate(const zvp_movie_snap_disk_t *snap, size_t read_len)
+{
+    if (!snap || read_len != sizeof(*snap)) {
+        return false;
+    }
+    if (snap->magic != ZVP_MOVIE_SNAP_MAGIC ||
+        snap->version != (uint16_t)ZVP_MOVIE_SNAP_VERSION ||
+        snap->count == 0u || snap->count > ZVP_MOVIE_SNAP_MAX_KEYS) {
+        return false;
+    }
+    uint32_t expect = zvp_movie_snap_crc32(snap, offsetof(zvp_movie_snap_disk_t, crc32));
+    return snap->crc32 == expect;
+}
+
+bool zvp_movie_sync_tv_sys_valid(int tv_read_rc, uint8_t tv_sys)
+{
+    return tv_read_rc == 0 && (tv_sys == 0u || tv_sys == 1u);
+}
+
+bool zvp_movie_sync_spec_allowed(bool is_ntsc, zvp_movie_spec_t spec)
+{
+    if (spec < ZVP_MOVIE_SPEC_4K_30P || spec > ZVP_MOVIE_SPEC_HD_30P) {
+        return false;
+    }
+    /* Issue #115：目前只有 NTSC 固定表经过实机验证；PAL 无已验证表时拒绝写 Backup */
+    return is_ntsc;
 }

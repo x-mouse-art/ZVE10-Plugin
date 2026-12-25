@@ -1,0 +1,309 @@
+#ifndef ZVP_SHARE_H
+#define ZVP_SHARE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define ZVP_SHARE_INI_PATH          "/setting/zvc/share.ini"
+#define ZVP_SHARE_DEFAULT_HTTP_PORT 8080u
+#define ZVP_SHARE_MAX_MEDIA         16384u
+#define ZVP_SHARE_STATUS_LEN        96u
+#define ZVP_SHARE_CHANNEL_COUNT     12u
+#define ZVP_SHARE_LS_MCAST_ADDR     "224.0.0.167"
+#define ZVP_SHARE_LS_PORT           53317u
+#define ZVP_SHARE_LS_MAX_PEERS      8u
+#define ZVP_SHARE_MAX_SCAN_APS      16u
+
+typedef enum {
+    ZVP_SHARE_WIFI_AP = 0,
+    ZVP_SHARE_WIFI_STA = 1
+} zvp_share_wifi_mode_t;
+
+typedef enum {
+    ZVP_SHARE_OFF = 0,
+    ZVP_SHARE_STARTING = 1,
+    ZVP_SHARE_READY = 2,
+    ZVP_SHARE_STOPPING = 3,
+    ZVP_SHARE_ERR = 4
+} zvp_share_state_t;
+
+typedef enum {
+    ZVP_MEDIA_OTHER = 0,
+    ZVP_MEDIA_JPG = 1,
+    ZVP_MEDIA_ARW = 2,
+    ZVP_MEDIA_MP4 = 3
+} zvp_share_media_kind_t;
+
+typedef struct zvp_share_config {
+    uint8_t  wifi_mode;       /* zvp_share_wifi_mode_t: AP / STA */
+    uint8_t  ap_channel;      /* 默认 36 (5180 MHz) */
+    uint8_t  localsend_enabled;
+    uint8_t  localsend_https;
+    uint8_t  ftp_enabled;
+    uint8_t  ftp_auto_push;
+    uint8_t  ftp_include_raw;
+    uint8_t  reserved;
+    uint16_t http_port;       /* 默认 8080 */
+    char     ap_ssid[33];
+    char     ap_pass[65];
+    char     sta_ssid[33];
+    char     sta_pass[65];
+    char     localsend_alias[33];
+    char     ftp_url[128];
+    char     ftp_user[48];
+    char     ftp_pass[48];
+    char     ftp_remote_dir[96];
+} zvp_share_config_t;
+
+typedef struct zvp_share_media_item {
+    char     path[96];        /* e.g. "A:/DCIM/100MSDCF/DSC00001.JPG" */
+    char     name[32];
+    char     folder[20];
+    uint64_t size_bytes;
+    uint16_t year;
+    uint8_t  month;
+    uint8_t  day;
+    uint8_t  hour;
+    uint8_t  min;
+    uint8_t  sec;
+    uint8_t  kind;            /* zvp_share_media_kind_t */
+} zvp_share_media_item_t;
+
+typedef struct zvp_share_ap_item {
+    char     ssid[33];
+    int16_t  rssi;
+    uint16_t freq;
+    uint8_t  secured;
+    uint8_t  pad;
+} zvp_share_ap_item_t;
+
+typedef struct zvp_share_ls_peer {
+    char     alias[36];
+    char     fingerprint[64];
+    char     ip[32];
+    uint16_t port;
+    uint8_t  https;
+    uint8_t  valid;
+    uint64_t last_seen_ms;
+} zvp_share_ls_peer_t;
+
+typedef struct zvp_share_ctx zvp_share_ctx_t;
+
+typedef struct zvp_share_media_vec {
+    zvp_share_media_item_t *items;
+    uint32_t                count;
+    uint32_t                capacity;
+} zvp_share_media_vec_t;
+
+typedef struct zvp_share_fs_entry {
+    char     name[64];
+    char     path[128];
+    uint64_t size_bytes;
+    uint8_t  is_dir;
+    uint8_t  kind; /* zvp_share_media_kind_t */
+} zvp_share_fs_entry_t;
+
+typedef struct zvp_share_platform_ops {
+    /* 同步启停 Wi-Fi（由异步任务线程或单测直接调用） */
+    int (*wifi_up)(const zvp_share_config_t *cfg,
+                   char *out_ip, size_t ip_cap,
+                   char *out_ssid, size_t ssid_cap,
+                   char *out_err, size_t err_cap);
+    int (*wifi_down)(void);
+    /* 可选异步启停回调；为 NULL 时直接在当前上下文同步执行 wifi_up/down */
+    int (*async_request)(zvp_share_ctx_t *ctx, bool enable);
+    /* 扫描周围 Wi-Fi 热点（含 5G/2.4G 与 RSSI）及从 SD 卡导入 zvp_wifi.conf */
+    int (*scan_wifi)(zvp_share_ap_item_t *out_items, uint32_t max_items, uint32_t *out_count);
+    int (*import_sd_wifi_conf)(char *buf, size_t cap, size_t *out_len);
+    /* HTTP 网页相册与配置服务启停 */
+    int (*http_start)(zvp_share_ctx_t *ctx, uint16_t port);
+    void (*http_stop)(void);
+    /* LocalSend v2 UDP 224.0.0.167:53317 组播发现服务启停 */
+    int (*ls_start)(zvp_share_ctx_t *ctx);
+    void (*ls_stop)(void);
+    /* Phase 4: FTP 主动边拍边推队列与后台线程启停 */
+    int (*ftp_start)(zvp_share_ctx_t *ctx);
+    void (*ftp_stop)(void);
+    int (*ftp_enqueue)(const zvp_share_media_item_t *item);
+    int (*ftp_push_pending)(zvp_share_ctx_t *ctx);
+    /* 扫描 A:/DCIM 照片与 PRIVATE/M4ROOT/CLIP 视频列表（动态扩容，无 512 硬上限） */
+    int (*scan_dcim)(zvp_share_media_vec_t *io_vec, uint32_t max_items);
+    /* 列出 SD 卡任意目录（path 为空或 "/" 时返回已挂载盘符） */
+    int (*list_dir)(const char *dir_path, zvp_share_fs_entry_t *out_items, uint32_t max_items, uint32_t *out_count);
+    /* Fsys 流式只读文件接口 */
+    int (*open_ro)(const char *path, int *out_fh);
+    int (*read_ro)(int fh, void *buf, uint32_t size);
+    int (*seek_ro)(int fh, int64_t offset, int whence, int64_t *out_pos);
+    int (*close_ro)(int fh);
+    int (*stat_path)(const char *path, uint64_t *out_size, zvp_share_media_item_t *opt_time);
+    /* 配置文件持久化 */
+    int (*load_ini)(char *buf, size_t cap, size_t *out_len);
+    int (*save_ini)(const char *buf, size_t len);
+    void (*delete_ini)(void);
+    /* 工具回调 */
+    uint64_t (*mono_ms)(void);
+    void (*log_msg)(const char *msg);
+} zvp_share_platform_ops_t;
+
+struct zvp_share_ctx {
+    zvp_share_platform_ops_t ops;
+    zvp_share_config_t cfg;
+    volatile zvp_share_state_t state;
+    volatile bool desired_enabled;
+    volatile bool busy;
+    volatile bool http_running;
+    bool config_dirty;
+
+    char active_ip[32];
+    char active_ssid[36];
+    char status_text[ZVP_SHARE_STATUS_LEN];
+    char last_error[ZVP_SHARE_STATUS_LEN];
+    uint64_t last_op_ms;
+
+    uint32_t media_count;
+    uint32_t media_capacity;
+    uint32_t media_jpg_count;
+    uint32_t media_arw_count;
+    uint32_t media_mp4_count;
+    uint64_t last_scan_ms;
+    zvp_share_media_item_t *media_items;
+
+    /* HTTP 实时传输遥测 */
+    volatile uint32_t http_last_kbps;
+    volatile uint32_t http_active_reqs;
+    volatile uint64_t http_bytes_sent;
+
+    /* LocalSend v2 UDP 53317 组播发现状态 */
+    volatile bool     ls_running;
+    volatile uint32_t ls_tx_count;
+    volatile uint32_t ls_rx_count;
+    uint32_t          ls_peer_count;
+    zvp_share_ls_peer_t ls_peers[ZVP_SHARE_LS_MAX_PEERS];
+
+    /* 周围 Wi-Fi 扫描结果（供插件内选路由器） */
+    bool                wifi_reused;
+    uint32_t            scan_ap_count;
+    zvp_share_ap_item_t scan_aps[ZVP_SHARE_MAX_SCAN_APS];
+
+    /* Phase 4: FTP 实时推送状态 */
+    volatile bool     ftp_uploading;
+    volatile uint32_t ftp_queued;
+    volatile uint32_t ftp_sent_ok;
+    volatile uint32_t ftp_sent_fail;
+    volatile uint32_t ftp_last_kbps;
+    volatile uint64_t ftp_cur_sent_bytes;
+    volatile uint64_t ftp_cur_total_bytes;
+    char              ftp_cur_file[36];
+    char              ftp_status_text[64];
+};
+
+void zvp_share_config_set_defaults(zvp_share_config_t *cfg);
+int  zvp_share_config_parse_ini(zvp_share_config_t *cfg, const char *ini_text, size_t len);
+int  zvp_share_config_format_ini(const zvp_share_config_t *cfg, char *out_buf, size_t cap, size_t *out_len);
+
+const uint8_t *zvp_share_get_channels(size_t *out_count);
+bool     zvp_share_is_valid_channel(uint8_t ch);
+uint32_t zvp_share_channel_to_freq(uint8_t ch);
+uint8_t  zvp_share_cycle_channel(uint8_t cur_ch, int delta);
+
+zvp_share_media_kind_t zvp_share_classify_media(const char *filename);
+bool zvp_share_decode_fat_datetime(uint16_t fat_date, uint16_t fat_time,
+                                   zvp_share_media_item_t *out);
+int  zvp_share_media_vec_push(zvp_share_media_vec_t *vec,
+                              const zvp_share_media_item_t *item,
+                              uint32_t max_items);
+void zvp_share_media_vec_free(zvp_share_media_vec_t *vec);
+void zvp_share_free_media(zvp_share_ctx_t *ctx);
+void zvp_share_sort_media_desc(zvp_share_media_item_t *items, uint32_t count);
+
+void zvp_share_init(zvp_share_ctx_t *ctx, const zvp_share_platform_ops_t *ops);
+int  zvp_share_load_config(zvp_share_ctx_t *ctx);
+int  zvp_share_save_config(zvp_share_ctx_t *ctx);
+int  zvp_share_set_enabled(zvp_share_ctx_t *ctx, bool enable);
+int  zvp_share_toggle_wifi_mode(zvp_share_ctx_t *ctx);
+int  zvp_share_select_channel(zvp_share_ctx_t *ctx, uint8_t ch);
+int  zvp_share_refresh_media(zvp_share_ctx_t *ctx);
+void zvp_share_complete_async(zvp_share_ctx_t *ctx, bool enable, int rc,
+                              const char *ip, const char *ssid, const char *err);
+int  zvp_share_full_reset(zvp_share_ctx_t *ctx);
+void zvp_share_mark_quiesced(zvp_share_ctx_t *ctx);
+
+/* Phase 2: 二维码格式化、EXIF 缩略图提取与 HTTP JSON/Range 纯逻辑辅助 */
+void zvp_share_format_wifi_qr(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
+void zvp_share_format_url_qr(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
+
+bool zvp_share_extract_thumb_range(const uint8_t *hdr, size_t hdr_len,
+                                   zvp_share_media_kind_t kind,
+                                   uint32_t *out_offset, uint32_t *out_len);
+
+size_t zvp_share_url_decode(const char *src, size_t src_len, char *dst, size_t cap);
+bool   zvp_share_parse_range(const char *range_hdr, uint64_t total_size,
+                             uint64_t *out_start, uint64_t *out_end);
+size_t zvp_share_build_media_json(const zvp_share_ctx_t *ctx, const char *type_filter,
+                                  uint32_t offset, uint32_t limit,
+                                  char *out_buf, size_t cap);
+size_t zvp_share_build_media_json_ex(const zvp_share_ctx_t *ctx, const char *type_filter,
+                                     const char *date_filter,
+                                     uint32_t offset, uint32_t limit,
+                                     char *out_buf, size_t cap);
+size_t zvp_share_build_config_json(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
+int    zvp_share_apply_config_json(zvp_share_ctx_t *ctx, const char *json, size_t len);
+
+/* Phase 4: FTP 推图控制、目标 URL 构造与进度 JSON */
+bool   zvp_share_ftp_should_push_kind(const zvp_share_config_t *cfg, zvp_share_media_kind_t kind);
+int    zvp_share_build_ftp_url(const zvp_share_config_t *cfg, const char *filename,
+                               char *out_url, size_t cap);
+size_t zvp_share_build_ftp_status_json(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
+int    zvp_share_toggle_ftp_auto(zvp_share_ctx_t *ctx);
+int    zvp_share_trigger_ftp_push(zvp_share_ctx_t *ctx);
+
+/* 传输优化辅助：ETag 指纹、综合状态 JSON 与 LocalSend v2 协议辅助 */
+size_t zvp_share_build_etag(const char *path, uint64_t size_bytes, char *out_buf, size_t cap);
+size_t zvp_share_build_status_json(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
+size_t zvp_share_build_localsend_info_json(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
+size_t zvp_share_build_localsend_announce_json(const zvp_share_ctx_t *ctx, bool is_announce,
+                                               char *out_buf, size_t cap);
+void   zvp_share_localsend_fingerprint(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
+bool   zvp_share_parse_localsend_peer(const char *json, size_t len, const char *src_ip,
+                                      uint64_t now_ms, zvp_share_ls_peer_t *out_peer,
+                                      bool *out_is_announce);
+void   zvp_share_upsert_localsend_peer(zvp_share_ctx_t *ctx, const zvp_share_ls_peer_t *peer);
+int    zvp_share_toggle_localsend(zvp_share_ctx_t *ctx);
+
+/* 插件内选路由器 Wi-Fi：scan_results 解析、SD zvp_wifi.conf 导入与 STA 凭据保存 */
+uint32_t zvp_share_parse_scan_results(const char *text, zvp_share_ap_item_t *out_items,
+                                      uint32_t max_items);
+bool   zvp_share_parse_wifi_conf_text(const char *text, size_t len,
+                                      char *out_ssid, size_t ssid_cap,
+                                      char *out_pass, size_t pass_cap);
+int    zvp_share_scan_wifi(zvp_share_ctx_t *ctx);
+int    zvp_share_import_sd_wifi_conf(zvp_share_ctx_t *ctx);
+int    zvp_share_set_sta_credentials(zvp_share_ctx_t *ctx, const char *ssid, const char *pass,
+                                     bool switch_to_sta);
+
+#if !defined(ZVP_HOST_TEST)
+int  zvp_share_http_start(zvp_share_ctx_t *ctx, uint16_t port);
+void zvp_share_http_stop(void);
+int  zvp_share_localsend_start(zvp_share_ctx_t *ctx);
+void zvp_share_localsend_stop(void);
+int  zvp_share_ftp_start(zvp_share_ctx_t *ctx);
+void zvp_share_ftp_stop(void);
+int  zvp_share_ftp_enqueue(const zvp_share_media_item_t *item);
+int  zvp_share_ftp_push_pending(zvp_share_ctx_t *ctx);
+void zvp_share_plat_shutdown(void);
+void zvp_share_plat_quiesce(void);
+void zvp_share_plat_on_resume(void);
+bool zvp_share_plat_is_wifi_active(void);
+int  zvp_bridge_init_share_ops(zvp_share_platform_ops_t *out_ops);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ZVP_SHARE_H */

@@ -88,12 +88,12 @@ void zvp_ui_overlay_mini_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     }
     const char *sname = rt->sound.selected_name[0]
                             ? rt->sound.selected_name
-                            : ZVP_TR("内置: 苏哈", "Built-in: Suha", "Suha", "内蔵: Suha", "ในตัว: Suha");
+                            : ZVP_TR("内置: 苏哈", "Built-in: Suha", "Suha", "内蔵: Suha", "ในตัว: Suha", "Bawaan: Suha", "內建: 蘇哈");
     if (s_mini.lbl_mini_name) {
         if (rt->sound.count > 0u) {
             zvp_ui_set_label_if_changed(s_mini.lbl_mini_name, sname);
         } else {
-            zvp_ui_set_label_if_changed(s_mini.lbl_mini_name, ZVP_TR("无音频", "NoAudio", "Koâm", "音声なし", "ไม่มีเสียง"));
+            zvp_ui_set_label_if_changed(s_mini.lbl_mini_name, ZVP_TR("无音频", "NoAudio", "Koâm", "音声なし", "ไม่มีเสียง", "TanpaAudio", "無音訊"));
         }
     }
 }

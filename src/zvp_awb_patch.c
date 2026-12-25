@@ -1,0 +1,225 @@
+#include "zvp_awb_patch.h"
+#include "zvp_core.h"
+#if !defined(ZVP_HOST_TEST)
+#include "hal/zvp_hal.h"
+#endif
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+/* ============================================================================
+ * AWB 优先级优化运行期 RAM 补丁（ZV-E10 2.02/2.03 av-cam.bin）
+ *
+ * 原厂反汇编窗口 0x63B27174..0x63B2719A (38 字节):
+ *   63b27174: f899 3021  ldrb.w r3, [r9, #0x21]   ; 0=标准, 1=氛围, 2=白色
+ *   63b27178: 2b01       cmp    r3, #1
+ *   63b2717a: d006       beq.n  0x63b2718a
+ *   63b2717c: 2b02       cmp    r3, #2
+ *   63b2717e: d109       bne.n  0x63b27194
+ *   63b27180: f894 5930  ldrb.w r5, [r4, #0x930]  ; [Site 0] 白色优先 -> mov.w r5, #97
+ *   63b27184: f894 a932  ldrb.w sl, [r4, #0x932]
+ *   63b27188: e007       b.n    0x63b2719a
+ *   63b2718a: f894 5931  ldrb.w r5, [r4, #0x931]  ; [Site 1] 氛围优先 -> mov.w r5, #255 (-1)
+ *   63b2718e: f894 a933  ldrb.w sl, [r4, #0x933]
+ *   63b27192: e002       b.n    0x63b2719a
+ *   63b27194: f04f 0a00  mov.w  sl, #0            ; 标准分支保持原厂不动
+ *   63b27198: 4655       mov    r5, sl
+ * ========================================================================== */
+
+#define AWBP_AVCAM_PA_BASE  0x035C6000u
+#define AWBP_PA_OFFSET      0x60000000u
+#define AWBP_ORIL_MAGIC_0   0xEA00000Au
+#define AWBP_ORIL_MAGIC_1   0x4C49524Fu /* "ORIL" */
+#define AWBP_ORIL_VERSION   0x00000004u
+#define AWBP_ORIL_DATA_VA   0x64560700u
+#define AWBP_ORIL_DATA_SZ   0x000D7A20u
+
+#define AWBP_WIN_VMA        0x63B27174u
+#define AWBP_WIN_PA         (AWBP_WIN_VMA - AWBP_PA_OFFSET)
+#define AWBP_WIN_LEN        38u
+
+#define AWBP_WHITE_OFF      12u /* 0x63B27180 - 0x63B27174 */
+#define AWBP_AMBIENCE_OFF   22u /* 0x63B2718A - 0x63B27174 */
+#define AWBP_WHITE_PA       (AWBP_WIN_PA + AWBP_WHITE_OFF)
+#define AWBP_AMBIENCE_PA    (AWBP_WIN_PA + AWBP_AMBIENCE_OFF)
+
+static const uint8_t k_awbp_win_stock[AWBP_WIN_LEN] = {
+    /* 0x63B27174..0x63B2717F (12B): 分支判断锚点 */
+    0x99, 0xF8, 0x21, 0x30,
+    0x01, 0x2B, 0x06, 0xD0,
+    0x02, 0x2B, 0x09, 0xD1,
+    /* 0x63B27180..0x63B27183 (4B): 白色优先 ldrb.w r5, [r4, #0x930] */
+    0x94, 0xF8, 0x30, 0x59,
+    /* 0x63B27184..0x63B27189 (6B): 副参数与跳转锚点 */
+    0x94, 0xF8, 0x32, 0xA9, 0x07, 0xE0,
+    /* 0x63B2718A..0x63B2718D (4B): 氛围优先 ldrb.w r5, [r4, #0x931] */
+    0x94, 0xF8, 0x31, 0x59,
+    /* 0x63B2718E..0x63B27193 (6B): 副参数与跳转锚点 */
+    0x94, 0xF8, 0x33, 0xA9, 0x02, 0xE0,
+    /* 0x63B27194..0x63B27199 (6B): 标准分支锚点 */
+    0x4F, 0xF0, 0x00, 0x0A, 0x55, 0x46
+};
+
+/* mov.w r5, #97  (f04f 0561) */
+static const uint8_t k_awbp_white_patched[4]    = { 0x4F, 0xF0, 0x61, 0x05 };
+/* mov.w r5, #255 (f04f 05ff -> sxtb 得 -1) */
+static const uint8_t k_awbp_ambience_patched[4] = { 0x4F, 0xF0, 0xFF, 0x05 };
+
+static bool s_applied;
+
+#if defined(ZVP_HOST_TEST)
+static zvp_awb_phys_read_fn  s_test_rd = NULL;
+static zvp_awb_phys_write_fn s_test_wr = NULL;
+
+void zvp_awb_patch_set_test_ops(zvp_awb_phys_read_fn rd, zvp_awb_phys_write_fn wr)
+{
+    s_test_rd = rd;
+    s_test_wr = wr;
+    s_applied = false;
+}
+
+static int awbp_phys_read(uint32_t pa, void *out_buf, size_t len)
+{
+    return s_test_rd ? s_test_rd(pa, out_buf, len) : -1;
+}
+
+static int awbp_phys_write(uint32_t pa, const void *buf, size_t len)
+{
+    return s_test_wr ? s_test_wr(pa, buf, len) : -1;
+}
+
+#define awbp_log(...) ((void)0)
+#else
+static int awbp_phys_read(uint32_t pa, void *out_buf, size_t len)
+{
+    return zvp_hal_phys_read(pa, out_buf, len);
+}
+
+static int awbp_phys_write(uint32_t pa, const void *buf, size_t len)
+{
+    return zvp_hal_phys_write(pa, buf, len);
+}
+
+#define awbp_log(...) zvp_logf(__VA_ARGS__)
+#endif
+
+static uint32_t awbp_rd32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static bool awbp_verify_oril(void)
+{
+    uint8_t hdr[0xC0];
+    if (awbp_phys_read(AWBP_AVCAM_PA_BASE, hdr, sizeof(hdr)) != 0) {
+        return false;
+    }
+    return awbp_rd32(hdr + 0x00u) == AWBP_ORIL_MAGIC_0 &&
+           awbp_rd32(hdr + 0x04u) == AWBP_ORIL_MAGIC_1 &&
+           awbp_rd32(hdr + 0x08u) == AWBP_ORIL_VERSION &&
+           awbp_rd32(hdr + 0xB8u) == AWBP_ORIL_DATA_VA &&
+           awbp_rd32(hdr + 0xBCu) == AWBP_ORIL_DATA_SZ;
+}
+
+static bool awbp_preflight_window(uint8_t cur[AWBP_WIN_LEN])
+{
+    if (awbp_phys_read(AWBP_WIN_PA, cur, AWBP_WIN_LEN) != 0) {
+        awbp_log("[awbpatch] preflight read failed pa=0x%08x", (unsigned)AWBP_WIN_PA);
+        return false;
+    }
+    /* 1. 校验 4 段固定上下文锚点（不含两个可改写的 4B 位点） */
+    if (memcmp(cur + 0u,  k_awbp_win_stock + 0u,  12u) != 0 ||
+        memcmp(cur + 16u, k_awbp_win_stock + 16u, 6u)  != 0 ||
+        memcmp(cur + 26u, k_awbp_win_stock + 26u, 12u) != 0) {
+        awbp_log("[awbpatch] context anchor mismatch pa=0x%08x", (unsigned)AWBP_WIN_PA);
+        return false;
+    }
+    /* 2. 两个改写位点必须为原厂字节或本模块已知补丁字节 */
+    bool w_ok = (memcmp(cur + AWBP_WHITE_OFF, k_awbp_win_stock + AWBP_WHITE_OFF, 4u) == 0) ||
+                (memcmp(cur + AWBP_WHITE_OFF, k_awbp_white_patched, 4u) == 0);
+    bool a_ok = (memcmp(cur + AWBP_AMBIENCE_OFF, k_awbp_win_stock + AWBP_AMBIENCE_OFF, 4u) == 0) ||
+                (memcmp(cur + AWBP_AMBIENCE_OFF, k_awbp_ambience_patched, 4u) == 0);
+    if (!w_ok || !a_ok) {
+        awbp_log("[awbpatch] site byte mismatch w=%02x%02x%02x%02x a=%02x%02x%02x%02x",
+                 (unsigned)cur[AWBP_WHITE_OFF + 0u], (unsigned)cur[AWBP_WHITE_OFF + 1u],
+                 (unsigned)cur[AWBP_WHITE_OFF + 2u], (unsigned)cur[AWBP_WHITE_OFF + 3u],
+                 (unsigned)cur[AWBP_AMBIENCE_OFF + 0u], (unsigned)cur[AWBP_AMBIENCE_OFF + 1u],
+                 (unsigned)cur[AWBP_AMBIENCE_OFF + 2u], (unsigned)cur[AWBP_AMBIENCE_OFF + 3u]);
+        return false;
+    }
+    return true;
+}
+
+static int awbp_write_verify4(uint32_t pa, const uint8_t want[4])
+{
+    uint8_t cur[4];
+    if (awbp_phys_read(pa, cur, 4u) != 0) {
+        return -1;
+    }
+    if (memcmp(cur, want, 4u) == 0) {
+        return 0;
+    }
+    if (awbp_phys_write(pa, want, 4u) != 0) {
+        return -2;
+    }
+    if (awbp_phys_read(pa, cur, 4u) != 0 || memcmp(cur, want, 4u) != 0) {
+        return -3;
+    }
+    return 0;
+}
+
+bool zvp_awb_patch_apply(void)
+{
+    if (!awbp_verify_oril()) {
+        awbp_log("[awbpatch] ORIL v4 header mismatch, aborted");
+        return false;
+    }
+    uint8_t prior[AWBP_WIN_LEN];
+    if (!awbp_preflight_window(prior)) {
+        return false;
+    }
+    if (awbp_write_verify4(AWBP_WHITE_PA, k_awbp_white_patched) != 0) {
+        awbp_log("[awbpatch] write white site failed, aborted");
+        return false;
+    }
+    if (awbp_write_verify4(AWBP_AMBIENCE_PA, k_awbp_ambience_patched) != 0) {
+        awbp_log("[awbpatch] write ambience site failed, rolling back white");
+        (void)awbp_phys_write(AWBP_WHITE_PA, prior + AWBP_WHITE_OFF, 4u);
+        s_applied = false;
+        return false;
+    }
+    s_applied = true;
+    awbp_log("[awbpatch] applied ambience=%d white=%+d (standard=stock)",
+             ZVP_AWB_PATCH_AMBIENCE_VAL, ZVP_AWB_PATCH_WHITE_VAL);
+    return true;
+}
+
+bool zvp_awb_patch_restore(void)
+{
+    if (!awbp_verify_oril()) {
+        s_applied = false;
+        return false;
+    }
+    uint8_t prior[AWBP_WIN_LEN];
+    if (!awbp_preflight_window(prior)) {
+        s_applied = false;
+        return false;
+    }
+    int r1 = awbp_write_verify4(AWBP_WHITE_PA, k_awbp_win_stock + AWBP_WHITE_OFF);
+    int r2 = awbp_write_verify4(AWBP_AMBIENCE_PA, k_awbp_win_stock + AWBP_AMBIENCE_OFF);
+    if (r1 != 0 || r2 != 0) {
+        awbp_log("[awbpatch] restore failed r1=%d r2=%d", r1, r2);
+        return false;
+    }
+    s_applied = false;
+    awbp_log("[awbpatch] restored stock (ambience=%d white=%+d)",
+             ZVP_AWB_STOCK_AMBIENCE_VAL, ZVP_AWB_STOCK_WHITE_VAL);
+    return true;
+}
+
+bool zvp_awb_patch_is_applied(void)
+{
+    return s_applied;
+}

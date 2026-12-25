@@ -7,10 +7,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <unistd.h>
 
 #if defined(__arm__) && !defined(ZVP_HOST_TEST)
 __asm__(".symver dlsym, dlsym@GLIBC_2.4");
+__asm__(".symver pthread_create, pthread_create@GLIBC_2.4");
+__asm__(".symver pthread_detach, pthread_detach@GLIBC_2.4");
 #endif
 
 extern void zvp_logf(const char *fmt, ...);
@@ -1845,4 +1851,868 @@ void zvp_capture_probe_drain_logs(void)
             break;
         }
     }
+}
+
+/* ============================================================================
+ * P2 (v48): CacheRec / PreRec 只读观察钩子
+ * 仅转发并记录调用次数、返回码与入参前若干字, 不修改任何参数与行为。
+ * 用于确认 ZV-E10 上正常录像启动/停止时是否走到 MprIf::PreRecStart /
+ * SetCacheRecParam / PostRecStop, 以及参数结构内容。
+ * ========================================================================== */
+static volatile uint32_t g_prerec_calls;
+static volatile uint32_t g_postrec_calls;
+static volatile uint32_t g_cacherec_calls;
+static volatile uint32_t g_looprec_calls;
+static volatile uint32_t g_p3_tried;
+static uint32_t zvp_p9_core_state(void *self);
+static uint32_t zvp_p9_core_ptr(void *self);
+static uint32_t zvp_p9_fea_ptr(void *self);
+
+typedef unsigned long (*fn_mprif_prerec_t)(void *self, const uint32_t *param);
+typedef unsigned long (*fn_mprif_postrec_t)(void *self);
+typedef unsigned long (*fn_mprif_cacherec_t)(void *self, const uint32_t *param, unsigned long a2);
+typedef unsigned long (*fn_mprif_looprec_t)(void *self, const uint32_t *param, unsigned long a2);
+
+unsigned long _ZN5MprIf11PreRecStartEPNS_16PreRecStartParamE(void *self, const uint32_t *param)
+{
+    static fn_mprif_prerec_t real_fn = NULL;
+    fn_mprif_prerec_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_mprif_prerec_t)dlsym(RTLD_NEXT, "_ZN5MprIf11PreRecStartEPNS_16PreRecStartParamE");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self, param) : 1ul;
+    uint32_t n = __atomic_add_fetch(&g_prerec_calls, 1u, __ATOMIC_RELAXED);
+    if (n <= 6u || (n & 31u) == 0u) {
+        const uint32_t *p = (param && ((uintptr_t)param & 3u) == 0u) ? param : NULL;
+        zvp_logf("prerec P2 PreRecStart #%u self=%p param=%p rc=%u p0..7=%08x %08x %08x %08x %08x %08x %08x %08x",
+                 (unsigned)n, self, (const void *)param, (unsigned)rc,
+                 p ? (unsigned)p[0] : 0u, p ? (unsigned)p[1] : 0u,
+                 p ? (unsigned)p[2] : 0u, p ? (unsigned)p[3] : 0u,
+                 p ? (unsigned)p[4] : 0u, p ? (unsigned)p[5] : 0u,
+                 p ? (unsigned)p[6] : 0u, p ? (unsigned)p[7] : 0u);
+        zvp_logf("prerec P9 PreRecStart #%u st=%u", (unsigned)n, (unsigned)zvp_p9_core_state(self));
+    }
+    /* P3 (v49): 首次 PreRecStart 成功后, 以最小矩阵探测 MprIf::SetCacheRecParam
+     * 的接受条件 (FeaCore 仅当 [this+0x2cc]∈{3,4} 且 id 槽状态∈{1,5} 时返回 0)。
+     * 只记录返回码, 不改其它行为; 失败返回 0xA/5 无副作用。 */
+    if (rc == 0ul && __atomic_exchange_n(&g_p3_tried, 1u, __ATOMIC_RELAXED) == 0u) {
+        fn_mprif_cacherec_t cfn = (fn_mprif_cacherec_t)dlsym(
+            RTLD_NEXT, "_ZN5MprIf16SetCacheRecParamEPNS_13CacheRecParamEm");
+        if (cfn) {
+            for (uint32_t id = 0u; id < 4u; ++id) {
+                uint32_t prm[2];
+                prm[0] = id;      /* +0: u16 id (u32 槽) */
+                prm[1] = 1u;      /* +4: u8  value = 1 (byte0) */
+                unsigned long r = cfn(self, prm, 1ul);
+                zvp_logf("prerec P3 SetCacheRecParam id=%u val=1 rc=%u", (unsigned)id, (unsigned)r);
+            }
+        } else {
+            zvp_logf("prerec P3 dlsym SetCacheRecParam failed");
+        }
+    }
+    return rc;
+}
+
+unsigned long _ZN5MprIf11PostRecStopEv(void *self)
+{
+    static fn_mprif_postrec_t real_fn = NULL;
+    fn_mprif_postrec_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_mprif_postrec_t)dlsym(RTLD_NEXT, "_ZN5MprIf11PostRecStopEv");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self) : 1ul;
+    uint32_t n = __atomic_add_fetch(&g_postrec_calls, 1u, __ATOMIC_RELAXED);
+    if (n <= 6u || (n & 31u) == 0u) {
+        zvp_logf("prerec P2 PostRecStop #%u self=%p rc=%u", (unsigned)n, self, (unsigned)rc);
+    }
+    return rc;
+}
+
+unsigned long _ZN5MprIf16SetCacheRecParamEPNS_13CacheRecParamEm(void *self, const uint32_t *param, unsigned long a2)
+{
+    static fn_mprif_cacherec_t real_fn = NULL;
+    fn_mprif_cacherec_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_mprif_cacherec_t)dlsym(RTLD_NEXT, "_ZN5MprIf16SetCacheRecParamEPNS_13CacheRecParamEm");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self, param, a2) : 1ul;
+    uint32_t n = __atomic_add_fetch(&g_cacherec_calls, 1u, __ATOMIC_RELAXED);
+    if (n <= 6u || (n & 31u) == 0u) {
+        const uint32_t *p = (param && ((uintptr_t)param & 3u) == 0u) ? param : NULL;
+        zvp_logf("prerec P2 SetCacheRecParam #%u self=%p param=%p a2=%u rc=%u p0..7=%08x %08x %08x %08x %08x %08x %08x %08x",
+                 (unsigned)n, self, (const void *)param, (unsigned)a2, (unsigned)rc,
+                 p ? (unsigned)p[0] : 0u, p ? (unsigned)p[1] : 0u,
+                 p ? (unsigned)p[2] : 0u, p ? (unsigned)p[3] : 0u,
+                 p ? (unsigned)p[4] : 0u, p ? (unsigned)p[5] : 0u,
+                 p ? (unsigned)p[6] : 0u, p ? (unsigned)p[7] : 0u);
+    }
+    return rc;
+}
+
+unsigned long _ZN5MprIf17SetRecLoopRecModeEPNS_16LoopRecModeParamEm(void *self, const uint32_t *param, unsigned long a2)
+{
+    static fn_mprif_looprec_t real_fn = NULL;
+    fn_mprif_looprec_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_mprif_looprec_t)dlsym(RTLD_NEXT, "_ZN5MprIf17SetRecLoopRecModeEPNS_16LoopRecModeParamEm");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self, param, a2) : 1ul;
+    uint32_t n = __atomic_add_fetch(&g_looprec_calls, 1u, __ATOMIC_RELAXED);
+    if (n <= 6u || (n & 31u) == 0u) {
+        const uint32_t *p = (param && ((uintptr_t)param & 3u) == 0u) ? param : NULL;
+        zvp_logf("prerec P2 SetRecLoopRecMode #%u self=%p param=%p a2=%u rc=%u p0..3=%08x %08x %08x %08x",
+                 (unsigned)n, self, (const void *)param, (unsigned)a2, (unsigned)rc,
+                 p ? (unsigned)p[0] : 0u, p ? (unsigned)p[1] : 0u,
+                 p ? (unsigned)p[2] : 0u, p ? (unsigned)p[3] : 0u);
+    }
+    return rc;
+}
+
+/* P4 (v50): EnterRec / RecStart 只读参数转储, 用于定位 EnterRecParam 中 bCacheRec 字段与
+ * 确认 ZV-E10 普通录像进入 EnterRec 时该字段是否为 0 */
+static volatile uint32_t g_enterrec_calls;
+static volatile uint32_t g_recstart_calls;
+
+typedef unsigned long (*fn_mprif_enterrec_t)(void *self, const uint32_t *param, unsigned long a2, unsigned long a3);
+typedef unsigned long (*fn_mprif_recstart_t)(void *self, const uint32_t *param, unsigned long a2);
+
+/* P5/P6/P7 (v51/v52/v53): EnterRecParam 条目布局已静态确认为 0xf0 字节/条, bCacheRec 位于条目
+ * 偏移 +0x31 (由 FeaCore::CreateEnterRecParam 1:1 拷贝至 RecorderDef::EnterRecParam,
+ * 并在 FeaCore::EnterRec 的调试转储中以 ", bCacheRec:" 打印 [entry+0x31] 佐证)。
+ * v51: 转发前将每条目 +0x31 置 1。v52: 追加 RA 与原始字节日志。
+ * v53: 调用返回后把 +0x31 恢复原值, 隔离 "FeaCore 看到 bCacheRec=1" 与
+ *      "libObj 后续读到 bCacheRec=1" 两种效应。 */
+#define ZVP_ENTER_PARAM_ENTRY_SZ 0xf0u
+#define ZVP_ENTER_PARAM_OFF_CONT 0x30u
+#define ZVP_ENTER_PARAM_OFF_CACHEREC 0x31u
+
+extern void zvp_p6_on_enterrec(void);
+
+/* P9 (v55/v56): 只读探测 FeaCore 状态 [fea+0x2cc]。
+ * 依据: MprIf 对象首字段是 FeaIf 对象指针 (MprIf::EnterRec 先 `ldr r0,[self]` 再转发);
+ * FeaIf::SetCacheRecParam (0x5558c0) 尾部 `ldr r0,[r4,#4]` 后调 FeaCore::SetCacheRecParam,
+ * 即 FeaCore 对象 = *(u32*)(FeaIf+4)。FeaCore::SetCacheRecParam 要求 [this+0x2cc]∈{3,4}。
+ * 只读不写, 返回 0xFFFFFFFF=空指针, 0xFFFFFFFE=指针可疑。 */
+static uint32_t zvp_p9_core_ptr(void *self)
+{
+    if (!self) {
+        return 0u;
+    }
+    uint32_t core = *(const volatile uint32_t *)self;
+    if (core < 0x1000u || (core & 3u) != 0u) {
+        return 0u;
+    }
+    return core;
+}
+
+static uint32_t zvp_p9_fea_ptr(void *self)
+{
+    uint32_t core = zvp_p9_core_ptr(self);
+    if (core == 0u) {
+        return 0u;
+    }
+    uint32_t fea = *(const volatile uint32_t *)((const uint8_t *)(uintptr_t)core + 4u);
+    if (fea < 0x1000u || (fea & 3u) != 0u) {
+        return 0u;
+    }
+    return fea;
+}
+
+static uint32_t zvp_p9_core_state(void *self)
+{
+    if (!self) {
+        return 0xFFFFFFFFu;
+    }
+    uint32_t fea = zvp_p9_fea_ptr(self);
+    if (fea == 0u) {
+        return 0xFFFFFFFEu;
+    }
+    return *(const volatile uint32_t *)((const uint8_t *)(uintptr_t)fea + 0x2ccu);
+}
+
+/* P10 (v56): EnterRec 之后 4 秒窗口内, 记录 libObj 分发的 ObjMsg 消息 ID
+ * (钩住 MWF::ObjMsg::GetMessageId, libObj PLT 0x10dc2c), 用于对比正常流程与
+ * bCacheRec=1 时通知消息序列的差异 (如 ProcEnterRec 等的那条事件是否缺失)。 */
+static volatile uint32_t g_p10_on;
+static volatile uint32_t g_p10_logged;
+
+static void *p10_off_thread(void *arg)
+{
+    (void)arg;
+    usleep(2500 * 1000);
+    __atomic_store_n(&g_p10_on, 0u, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void zvp_p10_start(void)
+{
+    __atomic_store_n(&g_p10_logged, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_p10_on, 1u, __ATOMIC_RELEASE);
+    pthread_t th;
+    if (pthread_create(&th, NULL, p10_off_thread, NULL) == 0) {
+        (void)pthread_detach(th);
+    }
+}
+
+/* v58: P11 —— 观测 libObj 侧 EnterRec 完成事件的等待/接收路径。
+ * 依据 libObj 0x95BDEE: ProcEnterRec 在 MprIf::EnterRec 返回 0 后调用
+ * EventHandlerWrapper::WaitEvent([this+0x28], -1) 阻塞, 再 GetEvtCount + RecvEvent 取 ObjMsg。
+ * WaitEvent 定义于 libObj (0x93ca75, STB_GLOBAL, 经 PLT 调用) 可被本插件 interpose;
+ * RecvEvent 由 libObj 从外部库导入, 同样可 interpose。只读转记, 不改行为。 */
+static volatile uint32_t g_p11_on;
+static volatile uint32_t g_p11_logged;
+
+static void *p11_off_thread(void *arg)
+{
+    (void)arg;
+    usleep(15000 * 1000);
+    __atomic_store_n(&g_p11_on, 0u, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void zvp_p11_start(void)
+{
+    __atomic_store_n(&g_p11_logged, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_p11_on, 1u, __ATOMIC_RELEASE);
+    pthread_t th;
+    if (pthread_create(&th, NULL, p11_off_thread, NULL) == 0) {
+        (void)pthread_detach(th);
+    }
+}
+
+unsigned long _ZN19EventHandlerWrapper9WaitEventEj(void *self, unsigned int a1)
+{
+    static unsigned long (*real_fn)(void *, unsigned int) = NULL;
+    unsigned long (*fn)(void *, unsigned int) = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (unsigned long (*)(void *, unsigned int))dlsym(RTLD_NEXT, "_ZN19EventHandlerWrapper9WaitEventEj");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    if (__atomic_load_n(&g_p11_on, __ATOMIC_ACQUIRE) != 0u) {
+        uint32_t c = __atomic_add_fetch(&g_p11_logged, 1u, __ATOMIC_RELAXED);
+        if (c <= 80u) {
+            zvp_logf("prerec P11 wait enter #%u this=%p arg=0x%x", (unsigned)c, self, (unsigned)a1);
+        }
+    }
+    unsigned long rc = fn ? fn(self, a1) : 0ul;
+    if (__atomic_load_n(&g_p11_on, __ATOMIC_ACQUIRE) != 0u) {
+        uint32_t c = __atomic_add_fetch(&g_p11_logged, 1u, __ATOMIC_RELAXED);
+        if (c <= 80u) {
+            zvp_logf("prerec P11 wait ret #%u this=%p rc=0x%x", (unsigned)c, self, (unsigned)rc);
+        }
+    }
+    return rc;
+}
+
+unsigned long _ZN3MWF13EventReceiver9RecvEventEPNS_6ObjMsgE(void *self, void *msg)
+{
+    static unsigned long (*real_fn)(void *, void *) = NULL;
+    unsigned long (*fn)(void *, void *) = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (unsigned long (*)(void *, void *))dlsym(RTLD_NEXT, "_ZN3MWF13EventReceiver9RecvEventEPNS_6ObjMsgE");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self, msg) : 0ul;
+    if (__atomic_load_n(&g_p11_on, __ATOMIC_ACQUIRE) != 0u) {
+        uint32_t c = __atomic_add_fetch(&g_p11_logged, 1u, __ATOMIC_RELAXED);
+        if (c <= 120u) {
+            static unsigned long (*mid_fn)(const void *) = NULL;
+            if (!mid_fn) {
+                mid_fn = (unsigned long (*)(const void *))dlsym(RTLD_NEXT, "_ZNK3MWF6ObjMsg12GetMessageIdEv");
+            }
+            unsigned long mid = (msg && mid_fn) ? mid_fn(msg) : 0ul;
+            zvp_logf("prerec P11 recv #%u this=%p msg=%p rc=0x%x id=0x%x",
+                     (unsigned)c, self, msg, (unsigned)rc, (unsigned)mid);
+        }
+    }
+    return rc;
+}
+
+/* v60 P13: EnterRec #1 返回后 15 秒内每 50ms 采样 FeaCore 关键字段并仅在变化时记录,
+ * 对比 bCacheRec=0/1 两条路径下 FeaCore 内部进展:
+ *   +0x2cc 状态 (1=INIT,2=IDLE,3=MREC_STBY,4=MREC_RUN)
+ *   +0x248 最近错误码
+ *   +0x1634 录制会话对象 (0x549bd8 内创建/写入, EnterRec 前为 NULL)
+ *   +0x2d0 事件/标志位 (0x52cf70 置/清) */
+static volatile uint32_t g_p13_on;
+
+static void *p13_sampler_thread(void *arg)
+{
+    uint32_t fea = (uint32_t)(uintptr_t)arg;
+    if (fea == 0u) {
+        return NULL;
+    }
+    const volatile uint8_t *fb = (const volatile uint8_t *)(uintptr_t)fea;
+    uint32_t last_st = 0xFFFFFFFFu, last_err = 0xFFFFFFFFu, last_sess = 0xFFFFFFFFu, last_fl = 0xFFFFFFFFu;
+    for (int i = 0; i < 300; ++i) {
+        if (__atomic_load_n(&g_p13_on, __ATOMIC_ACQUIRE) == 0u) {
+            break;
+        }
+        uint32_t st = *(const volatile uint32_t *)(fb + 0x2ccu);
+        uint32_t er = *(const volatile uint32_t *)(fb + 0x248u);
+        uint32_t se = *(const volatile uint32_t *)(fb + 0x1634u);
+        uint32_t fl = *(const volatile uint32_t *)(fb + 0x2d0u);
+        if (i == 0 || st != last_st || er != last_err || se != last_sess || fl != last_fl) {
+            zvp_logf("prerec P13 smp #%d st=%u err=%u sess=%p fl=%08x",
+                     i, (unsigned)st, (unsigned)er, (void *)(uintptr_t)se, (unsigned)fl);
+            last_st = st; last_err = er; last_sess = se; last_fl = fl;
+        }
+        usleep(50 * 1000);
+    }
+    return NULL;
+}
+
+static void zvp_p13_start(void *self)
+{
+    uint32_t fea = zvp_p9_fea_ptr(self);
+    if (fea == 0u) {
+        return;
+    }
+    __atomic_store_n(&g_p13_on, 1u, __ATOMIC_RELEASE);
+    pthread_t th;
+    if (pthread_create(&th, NULL, p13_sampler_thread, (void *)(uintptr_t)fea) == 0) {
+        (void)pthread_detach(th);
+    }
+}
+
+/* v61 P14: bCacheRec=1 时 FeaCore::EnterRec 返回 0 但状态停在 IDLE(2), 缺 "2->3 + 向父层发
+ * 0x4000000c 完成通知" 这一步。正常流程由 FeaCore 消息处理器 (vtable[11] 分派 group=0x10,
+ * code=0x00 -> 0x547C1A) 清 flag 0xf0000 后调 0x547A88 完成: 0x547A88 在 fl==0 时检查条目
+ * 有效性, 若 state==2 且 mode∈{1,4,5} -> 0x52CE98(fea,3) -> vtable[7](fea, 0x4000000c,
+ * fea+0x248, 0x80)。bCacheRec=1 实测 ~200ms 后 fl=0xf0000 被置起且状态不动 (说明异步分支走了
+ * 预录/录制定时器路径)。本探针在 EnterRec 返回约 600ms 后由辅助线程补齐该步:
+ *   1) 清 FeaCore 标志 0xf0000 (0x52CF70(fea,0xf0000,0));
+ *   2) 调用 0x547A88(fea) 走原生状态更新;
+ *   3) 若仍未到 3, 直接 0x52CE98(fea,3) 并经 vtable[7] 补发完成通知。
+ * 仅在 st==2 时动作; 仅在 /log/zvp_bcr1 标记生效 (bcr_patch=1) 时启动。 */
+static uintptr_t zvp_libmpr_base(void)
+{
+    static uintptr_t cached = 0;
+    uintptr_t b = __atomic_load_n(&cached, __ATOMIC_ACQUIRE);
+    if (b != 0u) {
+        return b;
+    }
+    void *fn = dlsym(RTLD_NEXT, "_ZN5MprIf8EnterRecEPNS_13EnterRecParamEmm");
+    if (fn) {
+        uintptr_t cand = ((uintptr_t)fn & ~(uintptr_t)1u) - 0x8ac55cu;
+        if ((cand & 0xfffu) == 0u && cand > 0x10000u) {
+            __atomic_store_n(&cached, cand, __ATOMIC_RELEASE);
+            return cand;
+        }
+    }
+    FILE *f = fopen("/proc/self/maps", "r");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) {
+            if (strstr(line, "libmpr.so")) {
+                unsigned long start = 0ul, off = 0ul;
+                const char *q = line;
+                int ok = 0;
+                while (*q) {
+                    char c = *q;
+                    int v;
+                    if (c >= '0' && c <= '9') v = c - '0';
+                    else if (c >= 'a' && c <= 'f') v = c - 'a' + 10;
+                    else if (c >= 'A' && c <= 'F') v = c - 'A' + 10;
+                    else break;
+                    start = (start << 4) | (unsigned long)v;
+                    ok = 1;
+                    ++q;
+                }
+                if (!ok || *q != '-') continue;
+                ++q;
+                while (*q && *q != ' ') ++q;      /* skip end addr */
+                while (*q == ' ') ++q;
+                while (*q && *q != ' ') ++q;      /* skip perms */
+                while (*q == ' ') ++q;
+                ok = 0;
+                while (*q) {
+                    char c = *q;
+                    int v;
+                    if (c >= '0' && c <= '9') v = c - '0';
+                    else if (c >= 'a' && c <= 'f') v = c - 'a' + 10;
+                    else if (c >= 'A' && c <= 'F') v = c - 'A' + 10;
+                    else break;
+                    off = (off << 4) | (unsigned long)v;
+                    ok = 1;
+                    ++q;
+                }
+                if (ok && start > off) {
+                    uintptr_t cand = (uintptr_t)(start - off);
+                    if ((cand & 0xfffu) == 0u) {
+                        __atomic_store_n(&cached, cand, __ATOMIC_RELEASE);
+                        break;
+                    }
+                }
+            }
+        }
+        fclose(f);
+    }
+    return __atomic_load_n(&cached, __ATOMIC_ACQUIRE);
+}
+
+static void *p14_fix_thread(void *arg)
+{
+    uint32_t fea = (uint32_t)(uintptr_t)arg;
+    if (fea == 0u) {
+        return NULL;
+    }
+    usleep(600 * 1000);
+    volatile uint32_t *stp = (volatile uint32_t *)(uintptr_t)(fea + 0x2ccu);
+    volatile uint32_t *flp = (volatile uint32_t *)(uintptr_t)(fea + 0x2d0u);
+    volatile uint32_t *erp = (volatile uint32_t *)(uintptr_t)(fea + 0x248u);
+    uint32_t st = *stp, fl = *flp, er = *erp;
+    zvp_logf("prerec P14 pre st=%u err=%u fl=%08x", (unsigned)st, (unsigned)er, (unsigned)fl);
+    if (st != 2u) {
+        zvp_logf("prerec P14 skip st=%u", (unsigned)st);
+        return NULL;
+    }
+    uintptr_t base = zvp_libmpr_base();
+    zvp_logf("prerec P14 base=%p", (void *)base);
+    if (base == 0u) {
+        return NULL;
+    }
+    void (*cf70)(void *, uint32_t, uint32_t) =
+        (void (*)(void *, uint32_t, uint32_t))(uintptr_t)(base + 0x52cf70u + 1u);
+    void (*f7a88)(void *) = (void (*)(void *))(uintptr_t)(base + 0x547a88u + 1u);
+    void (*ce98)(void *, uint32_t) = (void (*)(void *, uint32_t))(uintptr_t)(base + 0x52ce98u + 1u);
+    if (fl != 0u) {
+        cf70((void *)(uintptr_t)fea, 0xf0000u, 0u);
+        zvp_logf("prerec P14 fl_clear before=%08x after=%08x", (unsigned)fl, (unsigned)*flp);
+    }
+    f7a88((void *)(uintptr_t)fea);
+    st = *stp;
+    zvp_logf("prerec P14 after_547a88 st=%u err=%u fl=%08x", (unsigned)st, (unsigned)*erp, (unsigned)*flp);
+    if (st != 3u) {
+        ce98((void *)(uintptr_t)fea, 3u);
+        uint32_t vt = *(volatile uint32_t *)(uintptr_t)fea;
+        uint32_t notify = (vt != 0u && (vt & 1u) == 0u)
+                              ? *(volatile uint32_t *)(uintptr_t)(vt + 0x1cu)
+                              : 0u;
+        zvp_logf("prerec P14 force st=%u vt=%08x notify=%08x", (unsigned)*stp, (unsigned)vt, (unsigned)notify);
+        if (notify != 0u) {
+            void (*nf)(void *, uint32_t, void *, uint32_t) =
+                (void (*)(void *, uint32_t, void *, uint32_t))(uintptr_t)notify;
+            nf((void *)(uintptr_t)fea, 0x4000000cu, (void *)(uintptr_t)(fea + 0x248u), 0x80u);
+        }
+        zvp_logf("prerec P14 notify_done st=%u err=%u fl=%08x", (unsigned)*stp, (unsigned)*erp, (unsigned)*flp);
+    }
+    return NULL;
+}
+
+static void zvp_p14_start(void *self)
+{
+    uint32_t fea = zvp_p9_fea_ptr(self);
+    if (fea == 0u) {
+        return;
+    }
+    pthread_t th;
+    if (pthread_create(&th, NULL, p14_fix_thread, (void *)(uintptr_t)fea) == 0) {
+        (void)pthread_detach(th);
+    }
+}
+
+/* v62 P15: libObj DefObjMovieRecorder+0x1dc (SimultMovRecFSRecordingFlg) 在 bCacheRec=1 流程
+ * 中被消息处理器 0x97245C 置 1: 0x9724FA GetParam(msg, 0xb002, type=7=ParamStd<int>) ->
+ * 非 NULL 则 GetValue -> 0x972510 str [r4+0x1dc]=value。之后 ProcRecStart 在 0x96F590
+ * 读到 ==1, beq 0x96F684 跳过 0x96F5A6 bl MprIf::RecStart, 导致无片段产出、UI 卡住。
+ * 静态确认 libObj 中 0x96xx-0x97xx 范围仅 0x972510/0x97252A 两处写该字段 (另 0x96021E 初始化写 0)。
+ * 本 interposer 拦截 libObj 导入的 MWF::ObjMsg::GetParam (PLT 0x10b630): 仅当调用点返回
+ * 地址 == libObj 基址+0x972504 (0x972500 blx 之后) 且 id==0xb002 && type==7 时返回 NULL,
+ * 使 0x972504 cbz 走 0x97252A -> [r4+0x1dc]=0, 恢复 ProcRecStart 正常调用 RecStart。 */
+static volatile uint32_t g_p15_logged;
+
+static uintptr_t zvp_libobj_base(void)
+{
+    static uintptr_t cached = 0;
+    uintptr_t b = __atomic_load_n(&cached, __ATOMIC_ACQUIRE);
+    if (b != 0u) {
+        return b;
+    }
+    void *fn = dlsym(RTLD_NEXT, "_ZN19EventHandlerWrapper9WaitEventEj");
+    if (fn) {
+        uintptr_t cand = ((uintptr_t)fn & ~(uintptr_t)1u) - 0x93ca74u;
+        if ((cand & 0xfffu) == 0u && cand > 0x10000u) {
+            __atomic_store_n(&cached, cand, __ATOMIC_RELEASE);
+            return cand;
+        }
+    }
+    FILE *f = fopen("/proc/self/maps", "r");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) {
+            if (strstr(line, "libObj.so")) {
+                unsigned long start = 0ul, off = 0ul;
+                const char *q = line;
+                int ok = 0;
+                while (*q) {
+                    char c = *q;
+                    int v;
+                    if (c >= '0' && c <= '9') v = c - '0';
+                    else if (c >= 'a' && c <= 'f') v = c - 'a' + 10;
+                    else if (c >= 'A' && c <= 'F') v = c - 'A' + 10;
+                    else break;
+                    start = (start << 4) | (unsigned long)v;
+                    ok = 1;
+                    ++q;
+                }
+                if (!ok || *q != '-') continue;
+                ++q;
+                while (*q && *q != ' ') ++q;      /* skip end addr */
+                while (*q == ' ') ++q;
+                while (*q && *q != ' ') ++q;      /* skip perms */
+                while (*q == ' ') ++q;
+                ok = 0;
+                while (*q) {
+                    char c = *q;
+                    int v;
+                    if (c >= '0' && c <= '9') v = c - '0';
+                    else if (c >= 'a' && c <= 'f') v = c - 'a' + 10;
+                    else if (c >= 'A' && c <= 'F') v = c - 'A' + 10;
+                    else break;
+                    off = (off << 4) | (unsigned long)v;
+                    ok = 1;
+                    ++q;
+                }
+                if (ok && start > off) {
+                    uintptr_t cand = (uintptr_t)(start - off);
+                    if ((cand & 0xfffu) == 0u) {
+                        __atomic_store_n(&cached, cand, __ATOMIC_RELEASE);
+                        break;
+                    }
+                }
+            }
+        }
+        fclose(f);
+    }
+    return __atomic_load_n(&cached, __ATOMIC_ACQUIRE);
+}
+
+void *_ZNK3MWF6ObjMsg8GetParamEjNS_5Param4TypeE(const void *self, unsigned int id, unsigned int type)
+{
+    static void *(*real_fn)(const void *, unsigned int, unsigned int) = NULL;
+    void *(*fn)(const void *, unsigned int, unsigned int) =
+        __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (void *(*)(const void *, unsigned int, unsigned int))dlsym(
+            RTLD_NEXT, "_ZNK3MWF6ObjMsg8GetParamEjNS_5Param4TypeE");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    if (id == 0xb002u && type == 7u) {
+        uintptr_t ra = (uintptr_t)__builtin_return_address(0) & ~(uintptr_t)1u;
+        uintptr_t base = zvp_libobj_base();
+        if (base != 0u && ra == base + 0x972504u) {
+            uint32_t c = __atomic_add_fetch(&g_p15_logged, 1u, __ATOMIC_RELAXED);
+            if (c <= 60u) {
+                zvp_logf("prerec P15 suppress GetParam #%u id=0xb002 ra=%p self=%p base=%p",
+                         (unsigned)c, (void *)ra, self, (void *)base);
+            }
+            return NULL;
+        }
+    }
+    return fn ? fn(self, id, type) : NULL;
+}
+
+/* v56: libObj 导入符号 _ZNK3MWF6ObjMsg12GetMessageIdEv (SHN_UNDEF), 只读转记返回值。 */
+unsigned long _ZNK3MWF6ObjMsg12GetMessageIdEv(const void *self)
+{
+    static unsigned long (*real_fn)(const void *) = NULL;
+    unsigned long (*fn)(const void *) = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (unsigned long (*)(const void *))dlsym(RTLD_NEXT, "_ZNK3MWF6ObjMsg12GetMessageIdEv");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self) : 0ul;
+    if (__atomic_load_n(&g_p10_on, __ATOMIC_ACQUIRE) != 0u) {
+        uint32_t c = __atomic_add_fetch(&g_p10_logged, 1u, __ATOMIC_RELAXED);
+        if (c <= 400u) {
+            zvp_logf("prerec P10 msg #%u id=0x%x", (unsigned)c, (unsigned)rc);
+        }
+    }
+    return rc;
+}
+
+/* v54: 撤掉 bCacheRec 置位 (v51/v52/v53 实测: 置位后 EnterRec 虽返回 0, 但 FeaCore 不再回发
+ * 完成事件, libObj DefObjMovieRecorder::ProcEnterRec 阻塞在 EventHandlerWrapper::WaitEvent
+ * (libObj 0x95BDEE), 录像状态机卡死 -> 按下录制后 UI 消失只剩红色指示、无文件产出)。
+ * 本版改为纯只读观察: 只记录 b30/b31 与 rc。
+ * v55: 追加 P9 —— 记录 EnterRec 前 FeaCore 状态位 [core+0x2cc] 与 self+4 标志, 并在首次
+ *      EnterRec 前探测一次 MprIf::SetCacheRecParam(id=0..3,val=1) 的返回码 (仅当状态
+ *      允许才会写入槽标志, 否则直接返回 0xA/5 无副作用)。 */
+unsigned long _ZN5MprIf8EnterRecEPNS_13EnterRecParamEmm(void *self, const uint32_t *param, unsigned long a2, unsigned long a3)
+{
+    static fn_mprif_enterrec_t real_fn = NULL;
+    fn_mprif_enterrec_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_mprif_enterrec_t)dlsym(RTLD_NEXT, "_ZN5MprIf8EnterRecEPNS_13EnterRecParamEmm");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    void *ra = __builtin_return_address(0);
+    uint32_t n = __atomic_add_fetch(&g_enterrec_calls, 1u, __ATOMIC_RELAXED);
+    const uint32_t *p = (param && ((uintptr_t)param & 3u) == 0u) ? param : NULL;
+    uint8_t *pb = (uint8_t *)param;
+    uint32_t b30 = 0u, b31 = 0u;
+    if (pb) {
+        b30 = pb[ZVP_ENTER_PARAM_OFF_CONT];
+        b31 = pb[ZVP_ENTER_PARAM_OFF_CACHEREC];
+    }
+    if (n <= 4u || (n & 31u) == 0u) {
+        zvp_logf("prerec P7 EnterRec #%u self=%p param=%p a2=%u a3=%u ra=%p b30=%u b31=%u",
+                 (unsigned)n, self, (const void *)param, (unsigned)a2, (unsigned)a3,
+                 ra, (unsigned)b30, (unsigned)b31);
+        zvp_logf("prerec P9 EnterRec #%u feaif=%p fea=%p st=%u f4=%u",
+                 (unsigned)n, (void *)(uintptr_t)zvp_p9_core_ptr(self),
+                 (void *)(uintptr_t)zvp_p9_fea_ptr(self),
+                 (unsigned)zvp_p9_core_state(self),
+                 (unsigned)(self ? ((const uint8_t *)self)[4] : 0u));
+        for (uint32_t i = 0u; i < 16u; i += 4u) {
+            zvp_logf("prerec P7 EnterRec p[%u..%u]=%08x %08x %08x %08x",
+                     (unsigned)i, (unsigned)(i + 3u),
+                     p ? (unsigned)p[i] : 0u, p ? (unsigned)p[i + 1u] : 0u,
+                     p ? (unsigned)p[i + 2u] : 0u, p ? (unsigned)p[i + 3u] : 0u);
+        }
+    }
+    if (n == 1u && self) {
+        /* v60: 只读快照 (v59 中 SetMovieRecMode 预置在 sess==NULL 时导致相机重启, 已撤掉) */
+        uint32_t st0 = zvp_p9_core_state(self);
+        uint32_t fea = zvp_p9_fea_ptr(self);
+        uint32_t sess = fea ? *(const volatile uint32_t *)((const uint8_t *)(uintptr_t)fea + 0x1634u) : 0u;
+        uint32_t errv = fea ? *(const volatile uint32_t *)((const uint8_t *)(uintptr_t)fea + 0x248u) : 0u;
+        zvp_logf("prerec P12 pre st=%u sess=%p err=%u", (unsigned)st0, (void *)(uintptr_t)sess, (unsigned)errv);
+    }
+    uint32_t bcr_patch = 0u;
+    uint32_t bcr_entries = 0u;
+    uint8_t bcr_saved[4] = { 0u, 0u, 0u, 0u };
+    if (n == 1u && pb) {
+        int mfd = open("/log/zvp_bcr1", O_RDONLY);
+        if (mfd >= 0) {
+            close(mfd);
+            bcr_entries = (a2 > 0u && a2 <= 4u) ? (uint32_t)a2 : 1u;
+            for (uint32_t i = 0u; i < bcr_entries; ++i) {
+                uint32_t off = i * ZVP_ENTER_PARAM_ENTRY_SZ + ZVP_ENTER_PARAM_OFF_CACHEREC;
+                bcr_saved[i] = pb[off];
+                pb[off] = 1u;
+            }
+            bcr_patch = 1u;
+            zvp_logf("prerec P7 EnterRec #1 bcr_patch=1 entries=%u", (unsigned)bcr_entries);
+        }
+    }
+    unsigned long rc = fn ? fn(self, param, a2, a3) : 1ul;
+    if (bcr_patch) {
+        for (uint32_t i = 0u; i < bcr_entries; ++i) {
+            uint32_t off = i * ZVP_ENTER_PARAM_ENTRY_SZ + ZVP_ENTER_PARAM_OFF_CACHEREC;
+            pb[off] = bcr_saved[i];
+        }
+        zvp_logf("prerec P7 EnterRec #1 bcr_restored=1 rc=%u", (unsigned)rc);
+    }
+    if (n <= 4u || (n & 31u) == 0u) {
+        zvp_logf("prerec P7 EnterRec #%u rc=%u st_after=%u",
+                 (unsigned)n, (unsigned)rc, (unsigned)zvp_p9_core_state(self));
+    }
+    zvp_p6_on_enterrec();
+    if (n == 1u) {
+        zvp_p10_start();
+        zvp_p11_start();
+        zvp_p13_start(self);
+        if (bcr_patch) {
+            zvp_p14_start(self);
+        }
+    }
+    return rc;
+}
+
+unsigned long _ZN5MprIf8RecStartEPNS_14RecTargetParamEm(void *self, const uint32_t *param, unsigned long a2)
+{
+    static fn_mprif_recstart_t real_fn = NULL;
+    fn_mprif_recstart_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_mprif_recstart_t)dlsym(RTLD_NEXT, "_ZN5MprIf8RecStartEPNS_14RecTargetParamEm");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self, param, a2) : 1ul;
+    uint32_t n = __atomic_add_fetch(&g_recstart_calls, 1u, __ATOMIC_RELAXED);
+    if (n <= 4u || (n & 31u) == 0u) {
+        const uint32_t *p = (param && ((uintptr_t)param & 3u) == 0u) ? param : NULL;
+        zvp_logf("prerec P4 RecStart #%u self=%p param=%p a2=%u rc=%u st=%u p0..7=%08x %08x %08x %08x %08x %08x %08x %08x",
+                 (unsigned)n, self, (const void *)param, (unsigned)a2, (unsigned)rc,
+                 (unsigned)zvp_p9_core_state(self),
+                 p ? (unsigned)p[0] : 0u, p ? (unsigned)p[1] : 0u,
+                 p ? (unsigned)p[2] : 0u, p ? (unsigned)p[3] : 0u,
+                 p ? (unsigned)p[4] : 0u, p ? (unsigned)p[5] : 0u,
+                 p ? (unsigned)p[6] : 0u, p ? (unsigned)p[7] : 0u);
+    }
+    return rc;
+}
+
+/* ============================================================================
+ * P6 (v52): bCacheRec=1 后的真实调用路径观测
+ * v51 实测: EnterRec 返回 0 后 PreRecStart/SetRecLoopRecMode/RecStart/PostRecStop
+ * 均未被 libObj 调用。本版补充录制生命周期相关 MprIf 方法钩子 + EnterRec 调用者 RA
+ * + 停止后自动扫描 M4ROOT/CLIP 新增片段, 判定是否进入另一条 CacheRec 管线。
+ * ========================================================================== */
+#include "hal/zvp_hal.h"
+#include "zvp_video_meta.h"
+#include <pthread.h>
+#include <unistd.h>
+
+static zvp_clip_baseline_t g_p6_base;
+static volatile uint32_t g_p6_base_ready;
+static volatile uint32_t g_p6_thread_busy;
+
+static void *p6_clip_thread(void *arg)
+{
+    (void)arg;
+    if (__atomic_load_n(&g_p6_base_ready, __ATOMIC_ACQUIRE) == 0u) {
+        uint32_t total = 0u;
+        int brc = zvp_hal_scan_m4root_clips(&g_p6_base, NULL, 0u, NULL, 0u, &total);
+        zvp_logf("prerec P6 clip baseline rc=%d total=%u", brc, (unsigned)total);
+        __atomic_store_n(&g_p6_base_ready, 1u, __ATOMIC_RELEASE);
+    }
+    for (int i = 0; i < 10; ++i) {
+        usleep(1500 * 1000);
+        char stem[64];
+        char dir[64];
+        stem[0] = '\0';
+        dir[0] = '\0';
+        int rc = zvp_hal_scan_m4root_clips(&g_p6_base, stem, sizeof(stem), dir, sizeof(dir), NULL);
+        if (rc == 0 && stem[0] != '\0') {
+            zvp_logf("prerec P6 clip new stem=%s dir=%s", stem, dir);
+            zvp_hal_m4root_baseline_mark(&g_p6_base, stem);
+            break;
+        }
+    }
+    __atomic_store_n(&g_p6_thread_busy, 0u, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+void zvp_p6_on_enterrec(void)
+{
+    if (__atomic_exchange_n(&g_p6_thread_busy, 1u, __ATOMIC_ACQ_REL) != 0u) {
+        return;
+    }
+    pthread_t th;
+    if (pthread_create(&th, NULL, p6_clip_thread, NULL) != 0) {
+        __atomic_store_n(&g_p6_thread_busy, 0u, __ATOMIC_RELEASE);
+        zvp_logf("prerec P6 clip thread create failed");
+        return;
+    }
+    (void)pthread_detach(th);
+}
+
+static volatile uint32_t g_p6_other_calls;
+
+static void p6_log_call(const char *name, void *self, const void *param,
+                        unsigned long a2, unsigned long a3, unsigned long rc)
+{
+    uint32_t n = __atomic_add_fetch(&g_p6_other_calls, 1u, __ATOMIC_RELAXED);
+    if (n <= 24u || (n & 31u) == 0u) {
+        zvp_logf("prerec P6 %s #%u self=%p param=%p a2=%u a3=%u rc=%u",
+                 name, (unsigned)n, self, param, (unsigned)a2, (unsigned)a3, (unsigned)rc);
+    }
+}
+
+typedef unsigned long (*fn_p6_1_t)(void *self);
+typedef unsigned long (*fn_p6_2_t)(void *self, unsigned long a2);
+typedef unsigned long (*fn_p6_3_t)(void *self, const void *param, unsigned long a2);
+typedef unsigned long (*fn_p6_4_t)(void *self, const void *param, unsigned long a2, unsigned long a3);
+
+#define ZVP_P6_HOOK_1(sym, disp) \
+unsigned long sym(void *self) { \
+    static fn_p6_1_t real_fn = NULL; \
+    fn_p6_1_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE); \
+    if (!fn) { fn = (fn_p6_1_t)dlsym(RTLD_NEXT, #sym); if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE); } \
+    unsigned long rc = fn ? fn(self) : 1ul; \
+    p6_log_call(disp, self, NULL, 0ul, 0ul, rc); \
+    return rc; \
+}
+
+#define ZVP_P6_HOOK_2(sym, disp) \
+unsigned long sym(void *self, unsigned long a2) { \
+    static fn_p6_2_t real_fn = NULL; \
+    fn_p6_2_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE); \
+    if (!fn) { fn = (fn_p6_2_t)dlsym(RTLD_NEXT, #sym); if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE); } \
+    unsigned long rc = fn ? fn(self, a2) : 1ul; \
+    p6_log_call(disp, self, NULL, a2, 0ul, rc); \
+    return rc; \
+}
+
+#define ZVP_P6_HOOK_3(sym, disp) \
+unsigned long sym(void *self, const void *param, unsigned long a2) { \
+    static fn_p6_3_t real_fn = NULL; \
+    fn_p6_3_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE); \
+    if (!fn) { fn = (fn_p6_3_t)dlsym(RTLD_NEXT, #sym); if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE); } \
+    unsigned long rc = fn ? fn(self, param, a2) : 1ul; \
+    p6_log_call(disp, self, param, a2, 0ul, rc); \
+    return rc; \
+}
+
+#define ZVP_P6_HOOK_4(sym, disp) \
+unsigned long sym(void *self, const void *param, unsigned long a2, unsigned long a3) { \
+    static fn_p6_4_t real_fn = NULL; \
+    fn_p6_4_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE); \
+    if (!fn) { fn = (fn_p6_4_t)dlsym(RTLD_NEXT, #sym); if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE); } \
+    unsigned long rc = fn ? fn(self, param, a2, a3) : 1ul; \
+    p6_log_call(disp, self, param, a2, a3, rc); \
+    return rc; \
+}
+
+ZVP_P6_HOOK_1(_ZN5MprIf7ExitRecEv, "ExitRec()")
+ZVP_P6_HOOK_3(_ZN5MprIf7ExitRecEPNS_12ExitRecParamEm, "ExitRec(p)")
+ZVP_P6_HOOK_1(_ZN5MprIf14CancelRecStartEv, "CancelRecStart")
+ZVP_P6_HOOK_2(_ZN5MprIf15GetRecordedTimeEm, "GetRecordedTime")
+ZVP_P6_HOOK_3(_ZN5MprIf20SetRecLoopRecRestartEPNS_19LoopRecRestartParamEm, "SetRecLoopRecRestart")
+ZVP_P6_HOOK_3(_ZN5MprIf20SetRecAutoDivideTimeEPNS_19AutoDivideTimeParamEm, "SetRecAutoDivideTime")
+ZVP_P6_HOOK_3(_ZN5MprIf24SetRecLoopFragmentNumberEPNS_23LoopFragmentNumberParamEm, "SetRecLoopFragmentNumber")
+ZVP_P6_HOOK_2(_ZN5MprIf7RecStopEPNS_14RecTargetParamE, "RecStop(p)")
+ZVP_P6_HOOK_4(_ZN5MprIf7RecStopEPNS_14RecTargetParamEmb, "RecStop(p,b,b)")
+
+/* ============================================================================
+ * P8 (v54): libObj 侧录像模式切换观测
+ * 静态结论: libObj (DefObjMovieRecorder) 导入 MprIf::SetMovieRecMode/ ClearMovieRecMode,
+ * 在"提交录像设置"流程 (libObj 0x96A926) 里按槽位逐个调用, mode 来自设置数组;
+ * 而 libObj 构建 EnterRecParam 时 bCacheRec([entry+0x31]) = (设置结构+0x84 == 1),
+ * 且 libObj 从未导入 MprIf::SetCacheRecParam。故 cache rec 很可能需要先由
+ * SetMovieRecMode(某个 mode) 把 FeaCore 状态切到缓存录制档位。
+ * 本版仅记录正常录像时传入的 mode 值与返回码, 不做任何修改。
+ * ========================================================================== */
+static volatile uint32_t g_movrecmode_calls;
+
+unsigned long _ZN5MprIf15SetMovieRecModeEm(void *self, unsigned long a2)
+{
+    static fn_p6_2_t real_fn = NULL;
+    fn_p6_2_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_p6_2_t)dlsym(RTLD_NEXT, "_ZN5MprIf15SetMovieRecModeEm");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self, a2) : 1ul;
+    uint32_t n = __atomic_add_fetch(&g_movrecmode_calls, 1u, __ATOMIC_RELAXED);
+    if (n <= 24u || (n & 31u) == 0u) {
+        zvp_logf("prerec P8 SetMovieRecMode #%u self=%p mode=%u rc=%u st=%u",
+                 (unsigned)n, self, (unsigned)a2, (unsigned)rc,
+                 (unsigned)zvp_p9_core_state(self));
+    }
+    return rc;
+}
+
+unsigned long _ZN5MprIf17ClearMovieRecModeEm(void *self, unsigned long a2)
+{
+    static fn_p6_2_t real_fn = NULL;
+    fn_p6_2_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_p6_2_t)dlsym(RTLD_NEXT, "_ZN5MprIf17ClearMovieRecModeEm");
+        if (fn) __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+    }
+    unsigned long rc = fn ? fn(self, a2) : 1ul;
+    uint32_t n = __atomic_add_fetch(&g_movrecmode_calls, 1u, __ATOMIC_RELAXED);
+    if (n <= 24u || (n & 31u) == 0u) {
+        zvp_logf("prerec P8 ClearMovieRecMode #%u self=%p mode=%u rc=%u st=%u",
+                 (unsigned)n, self, (unsigned)a2, (unsigned)rc,
+                 (unsigned)zvp_p9_core_state(self));
+    }
+    return rc;
 }

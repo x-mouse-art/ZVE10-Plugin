@@ -290,7 +290,7 @@ lv_obj_t *zvp_ui_make_m1_subhead(lv_obj_t *parent, const char *title,
     if (on_back) {
         lv_obj_add_event_cb(btn_back, on_back, LV_EVENT_CLICKED, ud);
     }
-    lv_obj_t *lbl_back = zvp_ui_make_label(btn_back, ZVP_TR("< 返回", "< Back", "< Lùi", "< 戻る", "< กลับ"),
+    lv_obj_t *lbl_back = zvp_ui_make_label(btn_back, ZVP_TR("< 返回", "< Back", "< Lùi", "< 戻る", "< กลับ", "< Kembali", "< 返回"),
                                            &zvp_font_zh18, ZVP_COLOR_WHITE);
     lv_obj_center(lbl_back);
 

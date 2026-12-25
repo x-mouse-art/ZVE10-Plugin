@@ -37,36 +37,36 @@ static const char *dexp_blend_ui_name(uint8_t mode)
 {
     switch ((zvp_dexp_blend_t)mode) {
     case ZVP_DEXP_BLEND_LIGHTEN:
-        return ZVP_TR("变亮", "Lighten", "Sáng hơn", "比較(明)", "สว่างกว่า");
+        return ZVP_TR("变亮", "Lighten", "Sáng hơn", "比較(明)", "สว่างกว่า", "Terang", "變亮");
     case ZVP_DEXP_BLEND_AVERAGE:
-        return ZVP_TR("平均", "Average", "Trung bình", "平均", "เฉลี่ย");
+        return ZVP_TR("平均", "Average", "Trung bình", "平均", "เฉลี่ย", "Rata-rata", "平均");
     case ZVP_DEXP_BLEND_WEIGHTED:
-        return ZVP_TR("加权", "Weighted", "Gia trọng", "加重平均", "ถ่วงน้ำหนัก");
+        return ZVP_TR("加权", "Weighted", "Gia trọng", "加重平均", "ถ่วงน้ำหนัก", "Berbobot", "加權");
     case ZVP_DEXP_BLEND_MULTIPLY:
-        return ZVP_TR("正片叠底", "Multiply", "Nhân", "乗算", "คูณ");
+        return ZVP_TR("正片叠底", "Multiply", "Nhân", "乗算", "คูณ", "Kali", "正片疊底");
     case ZVP_DEXP_BLEND_SCREEN:
     default:
-        return ZVP_TR("滤色", "Screen", "Màn hình", "スクリーン", "สกรีน");
+        return ZVP_TR("滤色", "Screen", "Màn hình", "スクリーン", "สกรีน", "Layar", "濾色");
     }
 }
 
 static const char *dexp_alpha_ui_name(uint8_t a)
 {
     switch ((zvp_dexp_alpha_t)a) {
-    case ZVP_DEXP_ALPHA_OFF: return ZVP_TR("关闭", "Off", "Tắt", "切", "ปิด");
-    case ZVP_DEXP_ALPHA_25:  return ZVP_TR("轻柔 25%", "Soft 25%", "Nhẹ 25%", "弱 25%", "จาง 25%");
-    case ZVP_DEXP_ALPHA_60:  return ZVP_TR("清晰 60%", "Clear 60%", "Rõ 60%", "濃 60%", "ชัด 60%");
+    case ZVP_DEXP_ALPHA_OFF: return ZVP_TR("关闭", "Off", "Tắt", "切", "ปิด", "Mati", "關閉");
+    case ZVP_DEXP_ALPHA_25:  return ZVP_TR("轻柔 25%", "Soft 25%", "Nhẹ 25%", "弱 25%", "จาง 25%", "Halus 25%", "輕柔 25%");
+    case ZVP_DEXP_ALPHA_60:  return ZVP_TR("清晰 60%", "Clear 60%", "Rõ 60%", "濃 60%", "ชัด 60%", "Jelas 60%", "清晰 60%");
     case ZVP_DEXP_ALPHA_40:
-    default:                 return ZVP_TR("标准 40%", "Std 40%", "Chuẩn 40%", "標準 40%", "ปกติ 40%");
+    default:                 return ZVP_TR("标准 40%", "Std 40%", "Chuẩn 40%", "標準 40%", "ปกติ 40%", "Std 40%", "標準 40%");
     }
 }
 
 static const char *dexp_quality_ui_name(uint8_t q)
 {
     if ((zvp_dexp_quality_t)q == ZVP_DEXP_QUALITY_HD) {
-        return ZVP_TR("高清 (半幅)", "HD (Half-Res)", "Nét (1/2)", "高画質 (1/2)", "HD (ครึ่งขนาด)");
+        return ZVP_TR("高清 (半幅)", "HD (Half-Res)", "Nét (1/2)", "高画質 (1/2)", "HD (ครึ่งขนาด)", "HD (Setengah)", "高畫質 (半幅)");
     }
-    return ZVP_TR("标准 (预览图)", "Std (Preview)", "Chuẩn (Xem)", "標準 (プレビュー)", "มาตรฐาน (พรีวิว)");
+    return ZVP_TR("标准 (预览图)", "Std (Preview)", "Chuẩn (Xem)", "標準 (プレビュー)", "มาตรฐาน (พรีวิว)", "Std (Pratinjau)", "標準 (預覽圖)");
 }
 
 static void dexp_cycle_config(zvp_runtime_t *rt, uint32_t row, int delta, const char *src)
@@ -192,7 +192,7 @@ void zvp_ui_dexp_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     s_dexp_sub.on_exit = on_exit;
 
     (void)zvp_ui_make_m1_subhead(parent,
-                                 ZVP_TR("双重曝光配置", "Double Exposure", "Cấu hình phơi kép", "多重露光設定", "ตั้งค่าภาพซ้อน"),
+                                 ZVP_TR("双重曝光配置", "Double Exposure", "Cấu hình phơi kép", "多重露光設定", "ตั้งค่าภาพซ้อน", "Eksposur Ganda", "雙重曝光配置"),
                                  on_dexp_back_clicked, NULL,
                                  &s_dexp_sub.btn_back, &s_dexp_sub.lbl_head_info);
 
@@ -223,11 +223,11 @@ void zvp_ui_dexp_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
 
     static const char *const k_titles[ZVP_DEXP_SUB_ROW_COUNT] = {
-        ZVP_TR("混合模式", "Blend Mode", "Chế độ trộn", "合成モード", "โหมดผสาน"),
-        ZVP_TR("鬼影透明度", "Ghost Opacity", "Độ mờ bóng ma", "ガイド透過度", "ความทึบภาพเงา"),
-        ZVP_TR("输出画质", "Output Quality", "Chất lượng xuất", "出力画質", "คุณภาพไฟล์"),
-        ZVP_TR("武装开关", "Arm / Disarm", "Bật / Tắt", "待機スイッチ", "เปิด / ปิดใช้งาน"),
-        ZVP_TR("重拍第 1 张", "Retake Shot 1", "Chụp lại ảnh 1", "1枚目を撮り直す", "ถ่ายภาพ 1 ใหม่"),
+        ZVP_TR("混合模式", "Blend Mode", "Chế độ trộn", "合成モード", "โหมดผสาน", "Mode Campur", "混合模式"),
+        ZVP_TR("鬼影透明度", "Ghost Opacity", "Độ mờ bóng ma", "ガイド透過度", "ความทึบภาพเงา", "Opasitas Bayangan", "鬼影透明度"),
+        ZVP_TR("输出画质", "Output Quality", "Chất lượng xuất", "出力画質", "คุณภาพไฟล์", "Kualitas Output", "輸出畫質"),
+        ZVP_TR("武装开关", "Arm / Disarm", "Bật / Tắt", "待機スイッチ", "เปิด / ปิดใช้งาน", "Siaga / Batal", "武裝開關"),
+        ZVP_TR("重拍第 1 张", "Retake Shot 1", "Chụp lại ảnh 1", "1枚目を撮り直す", "ถ่ายภาพ 1 ใหม่", "Ulang Foto 1", "重拍第 1 張"),
     };
 
     for (uint32_t i = 0u; i < ZVP_DEXP_SUB_ROW_COUNT; ++i) {
@@ -288,7 +288,7 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                             "Armed: shoot 1st, switch filter, shoot 2nd",
                             "Đã bật: chụp ảnh 1, đổi lọc, chụp ảnh 2",
                             "待機中: 1枚目撮影後にフィルタ切替可",
-                            "พร้อม: ถ่ายใบ 1 เปลี่ยนฟิลเตอร์ แล้วถ่ายใบ 2"));
+                            "พร้อม: ถ่ายใบ 1 เปลี่ยนฟิลเตอร์ แล้วถ่ายใบ 2", "Siaga: foto 1, ganti filter, foto 2", "已武裝：拍第 1 張後可切濾鏡再拍第 2 張"));
             col = ZVP_COLOR_EDIT_GREEN;
         } else if (dx->toast_msg[0] && dx->toast_until_ms != 0u) {
             snprintf(sb, sizeof(sb), "%s", dx->toast_msg);
@@ -299,7 +299,7 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                             "Focus/Film bracket active; Double Exposure locked",
                             "Focus/Bao phim đang chạy, phơi kép bị khóa",
                             "ブラケット動作中のため多重露光はロック",
-                            "ล็อกภาพซ้อนระหว่างถ่ายคร่อม"));
+                            "ล็อกภาพซ้อนระหว่างถ่ายคร่อม", "Bracket fokus/film aktif; Eksposur Ganda terkunci", "對焦/膠片包圍執行中，雙重曝光已鎖定（互斥）"));
             col = ZVP_COLOR_FOCUS_AMBER;
         } else if (pose_active) {
             snprintf(sb, sizeof(sb), "%s",
@@ -307,7 +307,7 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                             "Pose Guide active; Double Exposure locked",
                             "Dáng mẫu đang bật, phơi kép bị khóa",
                             "ポーズガイド有効中は多重露光ロック",
-                            "ล็อกภาพซ้อนเมื่อเปิดไกด์ท่าโพส"));
+                            "ล็อกภาพซ้อนเมื่อเปิดไกด์ท่าโพส", "Panduan Pose aktif; Eksposur Ganda terkunci", "姿勢引導開啟中，雙重曝光已鎖定（互斥）"));
             col = ZVP_COLOR_FOCUS_AMBER;
         } else if (dx->last_err == ZVP_DEXP_ERR_IN_PLAYBACK ||
                    dx->last_err == ZVP_DEXP_ERR_RECORDING) {
@@ -316,7 +316,7 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                             "Playback/recording active, cannot arm",
                             "Đang phát lại/quay, không thể bật",
                             "再生/録画中は開始できません",
-                            "ไม่สามารถเปิดขณะดูภาพหรืออัดวิดีโอ"));
+                            "ไม่สามารถเปิดขณะดูภาพหรืออัดวิดีโอ", "Mode putar/rekam aktif, tidak bisa siaga", "當前處於重播/錄影狀態，無法開啟"));
             col = ZVP_COLOR_FOCUS_AMBER;
         } else {
             snprintf(sb, sizeof(sb), "%s",
@@ -324,7 +324,7 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                             "Shot 1 uses hardware filter; switch filter before shot 2",
                             "Ảnh 1 qua lọc phần cứng; đổi lọc trước ảnh 2",
                             "1枚目はHWフィルタ直出し、2枚目で切替合成",
-                            "ใบ 1 ใช้ฟิลเตอร์จริง ใบ 2 สลับฟิลเตอร์ซ้อนได้"));
+                            "ใบ 1 ใช้ฟิลเตอร์จริง ใบ 2 สลับฟิลเตอร์ซ้อนได้", "Foto 1 pakai filter; ganti filter sebelum foto 2", "第 1 張經硬體濾鏡直出，第 2 張可現場切換濾鏡後疊加"));
         }
         zvp_ui_set_label_if_changed(s_dexp_sub.lbl_status, sb);
         lv_obj_set_style_text_color(s_dexp_sub.lbl_status, col, 0);
@@ -344,11 +344,11 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
     if (active) {
         zvp_ui_set_label_if_changed(s_dexp_sub.rows[3].lbl_val,
-                                    ZVP_TR("退出武装 >", "Disarm >", "Tắt >", "待機解除 >", "ปิดใช้งาน >"));
+                                    ZVP_TR("退出武装 >", "Disarm >", "Tắt >", "待機解除 >", "ปิดใช้งาน >", "Batal >", "退出武裝 >"));
         lv_obj_set_style_text_color(s_dexp_sub.rows[3].lbl_val, ZVP_COLOR_DANGER_RED, 0);
     } else {
         zvp_ui_set_label_if_changed(s_dexp_sub.rows[3].lbl_val,
-                                    ZVP_TR("开启武装 >", "Arm >", "Bật >", "待機開始 >", "เปิดใช้งาน >"));
+                                    ZVP_TR("立即启动 >", "Start >", "Bắt đầu >", "開始 >", "เริ่ม >", "Mulai >", "立即啟動 >"));
         lv_obj_set_style_text_color(s_dexp_sub.rows[3].lbl_val,
                                     (fb_running || fbrk_active || pose_active)
                                         ? ZVP_COLOR_TEXT_DIS
@@ -357,11 +357,11 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
     if (dx->state == ZVP_DEXP_ARMED_2 || dx->state == ZVP_DEXP_DECODE_GHOST) {
         zvp_ui_set_label_if_changed(s_dexp_sub.rows[4].lbl_val,
-                                    ZVP_TR("重拍第 1 张 >", "Retake 1 >", "Chụp lại 1 >", "1枚目再撮 >", "ถ่ายใบ 1 ใหม่ >"));
+                                    ZVP_TR("重拍第 1 张 >", "Retake 1 >", "Chụp lại 1 >", "1枚目再撮 >", "ถ่ายใบ 1 ใหม่ >", "Ulang 1 >", "重拍第 1 張 >"));
         lv_obj_set_style_text_color(s_dexp_sub.rows[4].lbl_val, ZVP_COLOR_FOCUS_AMBER, 0);
     } else {
         zvp_ui_set_label_if_changed(s_dexp_sub.rows[4].lbl_val,
-                                    ZVP_TR("无第 1 张", "No Shot 1", "Chưa có ảnh 1", "1枚目なし", "ยังไม่มีใบ 1"));
+                                    ZVP_TR("无第 1 张", "No Shot 1", "Chưa có ảnh 1", "1枚目なし", "ยังไม่มีใบ 1", "Belum ada 1", "無第 1 張"));
         lv_obj_set_style_text_color(s_dexp_sub.rows[4].lbl_val, ZVP_COLOR_TEXT_DIS, 0);
     }
 }
@@ -566,7 +566,7 @@ void zvp_ui_dexp_hud_build(zvp_ui_t *ui, lv_obj_t *scr)
     zvp_ui_style_frameless_item(s_dexp_hud.btn_rewind);
     lv_obj_add_event_cb(s_dexp_hud.btn_rewind, on_dexp_hud_rewind_clicked, LV_EVENT_CLICKED, NULL);
     s_dexp_hud.lbl_rewind = zvp_ui_make_label(s_dexp_hud.btn_rewind,
-                                               ZVP_TR("重拍1", "Retake1", "Lại 1", "再撮1", "ถ่ายใหม่1"),
+                                               ZVP_TR("重拍1", "Retake1", "Lại 1", "再撮1", "ถ่ายใหม่1", "Ulang 1", "重拍1"),
                                                &zvp_font_zh18, ZVP_COLOR_FOCUS_AMBER);
     lv_obj_center(s_dexp_hud.lbl_rewind);
 
@@ -576,7 +576,7 @@ void zvp_ui_dexp_hud_build(zvp_ui_t *ui, lv_obj_t *scr)
     zvp_ui_style_frameless_item(s_dexp_hud.btn_exit);
     lv_obj_add_event_cb(s_dexp_hud.btn_exit, on_dexp_hud_exit_clicked, LV_EVENT_CLICKED, NULL);
     s_dexp_hud.lbl_exit = zvp_ui_make_label(s_dexp_hud.btn_exit,
-                                            ZVP_TR("退出(OK)", "Exit(OK)", "Thoát", "終了(OK)", "ออก(OK)"),
+                                            ZVP_TR("退出(OK)", "Exit(OK)", "Thoát", "終了(OK)", "ออก(OK)", "Keluar(OK)", "退出(OK)"),
                                             &zvp_font_zh18, ZVP_COLOR_DANGER_RED);
     lv_obj_center(s_dexp_hud.lbl_exit);
 
@@ -593,15 +593,15 @@ void zvp_ui_dexp_hud_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         /* 合成完成文件名+耗时 / RAW 无 JPG 提示优先占据 HUD 文案栏 */
         snprintf(pbuf, sizeof(pbuf), "%s", dx->toast_msg);
     } else if (dx->state == ZVP_DEXP_BLENDING) {
-        snprintf(pbuf, sizeof(pbuf), "%s", ZVP_TR("合成中...", "Blending...", "Đang ghép...", "合成中...", "กำลังผสาน..."));
+        snprintf(pbuf, sizeof(pbuf), "%s", ZVP_TR("合成中...", "Blending...", "Đang ghép...", "合成中...", "กำลังผสาน...", "Menggabung...", "合成中..."));
     } else if (dx->state == ZVP_DEXP_DECODE_GHOST) {
         snprintf(pbuf, sizeof(pbuf), "%s",
-                 ZVP_TR("重曝 · 提取鬼影", "2x · Ghost...", "Kép · Đọc...", "多重 · ガイド作成", "ซ้อน · อ่านเงา"));
+                 ZVP_TR("重曝 · 提取鬼影", "2x · Ghost...", "Kép · Đọc...", "多重 · ガイド作成", "ซ้อน · อ่านเงา", "2x · Bayangan...", "重曝 · 提取鬼影"));
     } else if (dx->state == ZVP_DEXP_ARMED_1) {
-        snprintf(pbuf, sizeof(pbuf), ZVP_TR("重曝 待拍1 · %s", "2x Ready1 · %s", "Kép Chờ1 · %s", "多重 1枚目待機 · %s", "ซ้อน รอใบ 1 · %s"),
+        snprintf(pbuf, sizeof(pbuf), ZVP_TR("重曝 待拍1 · %s", "2x Ready1 · %s", "Kép Chờ1 · %s", "多重 1枚目待機 · %s", "ซ้อน รอใบ 1 · %s", "2x Siap 1 · %s", "重曝 待拍1 · %s"),
                  dexp_blend_ui_name(dx->cfg.blend_mode));
     } else {
-        snprintf(pbuf, sizeof(pbuf), ZVP_TR("重曝 待拍2 · %s", "2x Ready2 · %s", "Kép Chờ2 · %s", "多重 2枚目待機 · %s", "ซ้อน รอใบ 2 · %s"),
+        snprintf(pbuf, sizeof(pbuf), ZVP_TR("重曝 待拍2 · %s", "2x Ready2 · %s", "Kép Chờ2 · %s", "多重 2枚目待機 · %s", "ซ้อน รอใบ 2 · %s", "2x Siap 2 · %s", "重曝 待拍2 · %s"),
                  dexp_blend_ui_name(dx->cfg.blend_mode));
     }
     zvp_ui_set_label_if_changed(s_dexp_hud.lbl_progress, pbuf);
@@ -649,7 +649,7 @@ void zvp_ui_dexp_format_summary(const zvp_runtime_t *rt, char *buf, size_t cap, 
                                   "Armed · %s · %s",
                                   "Đã bật · %s · %s",
                                   "待機中 · %s · %s",
-                                  "พร้อม · %s · %s"),
+                                  "พร้อม · %s · %s", "Siaga · %s · %s", "已武裝 · %s · %s"),
                  dexp_blend_ui_name(dx->cfg.blend_mode),
                  dexp_alpha_ui_name(dx->cfg.ghost_alpha));
     } else {
@@ -657,7 +657,7 @@ void zvp_ui_dexp_format_summary(const zvp_runtime_t *rt, char *buf, size_t cap, 
                                   "Idle · %s · %s",
                                   "Tắt · %s · %s",
                                   "停止 · %s · %s",
-                                  "ปิด · %s · %s"),
+                                  "ปิด · %s · %s", "Nonaktif · %s · %s", "未啟用 · %s · %s"),
                  dexp_blend_ui_name(dx->cfg.blend_mode),
                  dexp_alpha_ui_name(dx->cfg.ghost_alpha));
     }

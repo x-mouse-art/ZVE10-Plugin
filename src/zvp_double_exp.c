@@ -1,4 +1,5 @@
 #include "zvp_double_exp.h"
+#include "zvp_core.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -2049,6 +2050,29 @@ static void dexp_make_output_name(const char *p1, const char *p2, char *out, siz
     snprintf(out, cap, "DE_%04d_%04d.JPG", n1, n2);
 }
 
+/* 严格 DOS 8.3 文件名（供 FAT32 盘符回退，满足 Sony libInfraFsys 8.3 路径校验） */
+static void dexp_make_output_name_83(const char *p1, const char *p2, int suffix,
+                                     char *out, size_t cap)
+{
+    int n1 = dexp_extract_dsc_number(p1);
+    int n2 = dexp_extract_dsc_number(p2);
+    if (n1 < 0) n1 = 0;
+    if (n2 < 0) n2 = 0;
+    if (suffix <= 0) {
+        snprintf(out, cap, "DE%04d%02d.JPG", n1 % 10000, n2 % 100);
+    } else {
+        snprintf(out, cap, "D%04d_%02d.JPG", n1 % 10000, suffix % 100);
+    }
+}
+
+static char dexp_extract_drive_letter(const char *path)
+{
+    if (!path || !path[0] || path[1] != ':') return '\0';
+    char c = path[0];
+    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+    return (c >= 'A' && c <= 'Z') ? c : '\0';
+}
+
 static void dexp_append_suffix_name(char *name, size_t cap,
                                     const char *base_name, int suffix)
 {
@@ -2071,39 +2095,62 @@ static int dexp_write_output(zvp_dexp_ctx_t *ctx, const char *p1, const char *p2
 {
     char base_name[ZVP_DEXP_NAME_MAX];
     dexp_make_output_name(p1, p2, base_name, sizeof(base_name));
-    static const char *const k_dirs[2] = { ZVP_DEXP_DIR_A, ZVP_DEXP_DIR_B };
-    static const char *const k_roots[2] = { ZVP_DEXP_DIR_ROOT_A, ZVP_DEXP_DIR_ROOT_B };
+
+    /* 优先写入原片所在盘符（例如 SD 卡在 B: 时避免先盲写 A: 虚拟盘） */
+    char src_drv = dexp_extract_drive_letter(p1);
+    if (src_drv == '\0') src_drv = dexp_extract_drive_letter(p2);
+    const char *dirs[2];
+    const char *roots[2];
+    if (src_drv == 'B') {
+        dirs[0] = ZVP_DEXP_DIR_B;       dirs[1] = ZVP_DEXP_DIR_A;
+        roots[0] = ZVP_DEXP_DIR_ROOT_B; roots[1] = ZVP_DEXP_DIR_ROOT_A;
+    } else {
+        dirs[0] = ZVP_DEXP_DIR_A;       dirs[1] = ZVP_DEXP_DIR_B;
+        roots[0] = ZVP_DEXP_DIR_ROOT_A; roots[1] = ZVP_DEXP_DIR_ROOT_B;
+    }
 
     for (int d = 0; d < 2; ++d) {
         if (ctx->ops.mkdir) {
-            (void)ctx->ops.mkdir(k_roots[d]);
-            (void)ctx->ops.mkdir(k_dirs[d]);
+            (void)ctx->ops.mkdir(roots[d]);
+            (void)ctx->ops.mkdir(dirs[d]);
         }
-        for (int suffix = 0; suffix < 100; ++suffix) {
-            char name[ZVP_DEXP_NAME_MAX];
-            if (suffix == 0) {
-                snprintf(name, sizeof(name), "%s", base_name);
-            } else {
-                dexp_append_suffix_name(name, sizeof(name), base_name, suffix);
+        bool use_83 = false;
+        for (int pass = 0; pass < 2; ++pass) {
+            bool retry_83 = false;
+            for (int suffix = 0; suffix < 100; ++suffix) {
+                char name[ZVP_DEXP_NAME_MAX];
+                if (use_83) {
+                    dexp_make_output_name_83(p1, p2, suffix, name, sizeof(name));
+                } else if (suffix == 0) {
+                    snprintf(name, sizeof(name), "%s", base_name);
+                } else {
+                    dexp_append_suffix_name(name, sizeof(name), base_name, suffix);
+                }
+                char full[ZVP_DEXP_PATH_MAX];
+                snprintf(full, sizeof(full), "%s/%s", dirs[d], name);
+                if (ctx->ops.file_exists && ctx->ops.file_exists(full)) continue;
+                int rc = ctx->ops.write_sd_file ? ctx->ops.write_sd_file(dirs[d], full, jpg, jpg_len)
+                                                : -ENOSYS;
+                if (rc == 0) {
+                    snprintf(out_name, name_cap, "%s", name);
+                    snprintf(out_path, path_cap, "%s", full);
+                    return 0;
+                }
+                if (ctx->ops.log_msg) {
+                    char logb[ZVP_DEXP_PATH_MAX + 96u];
+                    snprintf(logb, sizeof(logb),
+                             "[dexp] write failed dir=%s path=%s rc=%d len=%zu",
+                             dirs[d], full, rc, jpg_len);
+                    ctx->ops.log_msg(logb);
+                }
+                if (!use_83 && rc == ZVP_FSYS_ERR_INVALID_PATH) {
+                    /* FAT32 盘符拒绝长名 DE_0468_0469.JPG (0x80000041)：在同目录切 8.3 短名重试 */
+                    use_83 = true;
+                    retry_83 = true;
+                }
+                break;
             }
-            char full[ZVP_DEXP_PATH_MAX];
-            snprintf(full, sizeof(full), "%s/%s", k_dirs[d], name);
-            if (ctx->ops.file_exists && ctx->ops.file_exists(full)) continue;
-            int rc = ctx->ops.write_sd_file ? ctx->ops.write_sd_file(k_dirs[d], full, jpg, jpg_len)
-                                            : -ENOSYS;
-            if (rc == 0) {
-                snprintf(out_name, name_cap, "%s", name);
-                snprintf(out_path, path_cap, "%s", full);
-                return 0;
-            }
-            if (ctx->ops.log_msg) {
-                char logb[ZVP_DEXP_PATH_MAX + 96u];
-                snprintf(logb, sizeof(logb),
-                         "[dexp] write failed dir=%s path=%s rc=%d len=%zu",
-                         k_dirs[d], full, rc, jpg_len);
-                ctx->ops.log_msg(logb);
-            }
-            break; /* 目录写失败则尝试下一个盘符 */
+            if (!retry_83) break;
         }
     }
     return -EIO;

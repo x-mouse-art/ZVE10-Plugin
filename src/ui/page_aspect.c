@@ -346,7 +346,7 @@ void zvp_ui_aspect_workbench_build(zvp_ui_t *ui, lv_obj_t *scr,
     lv_obj_set_size(s_asp.btn_back, 187, 55);
     zvp_ui_style_frameless_item(s_asp.btn_back);
     lv_obj_add_event_cb(s_asp.btn_back, on_wb_exit_clicked, LV_EVENT_CLICKED, NULL);
-    s_asp.lbl_back = zvp_ui_make_label(s_asp.btn_back, ZVP_TR("< 构图", "< Aspect", "< Khung", "< 構図", "< สัดส่วน"),
+    s_asp.lbl_back = zvp_ui_make_label(s_asp.btn_back, ZVP_TR("< 构图", "< Aspect", "< Khung", "< 構図", "< สัดส่วน", "< Rasio", "< 構圖"),
                                        &zvp_font_zh20, ZVP_COLOR_WHITE);
     lv_obj_center(s_asp.lbl_back);
     lv_obj_add_flag(s_asp.back_win, LV_OBJ_FLAG_HIDDEN);
@@ -385,19 +385,19 @@ void zvp_ui_aspect_workbench_build(zvp_ui_t *ui, lv_obj_t *scr,
     }
 
     s_asp.btn_enable = make_b1_dock_btn(s_asp.dock_win, 16, 96, 106, 42,
-                                        ZVP_TR("遮罩: 关", "Mask: OFF", "Tắt", "マスク: 切", "มาส์ก: ปิด"),
+                                        ZVP_TR("遮罩: 关", "Mask: OFF", "Tắt", "マスク: 切", "มาส์ก: ปิด", "Mask: OFF", "遮罩: 關"),
                                         on_wb_enable_clicked, NULL, &s_asp.lbl_enable);
     s_asp.btn_style  = make_b1_dock_btn(s_asp.dock_win, 127, 96, 124, 42,
-                                        ZVP_TR("浓度", "Style", "Độ mờ", "透過度", "ความทึบ"),
+                                        ZVP_TR("浓度", "Style", "Độ mờ", "透過度", "ความทึบ", "Gaya", "濃度"),
                                         on_wb_style_clicked, NULL, &s_asp.lbl_style);
     s_asp.btn_guide  = make_b1_dock_btn(s_asp.dock_win, 256, 96, 122, 42,
-                                        ZVP_TR("辅助线", "Guide", "Lưới", "ガイド", "เส้นนำ"),
+                                        ZVP_TR("辅助线", "Guide", "Lưới", "ガイド", "เส้นนำ", "Garis", "輔助線"),
                                         on_wb_guide_clicked, NULL, &s_asp.lbl_guide);
     s_asp.btn_par    = make_b1_dock_btn(s_asp.dock_win, 383, 96, 136, 42,
-                                        ZVP_TR("基准", "Base", "Cỡ", "基準", "ฐาน"),
+                                        ZVP_TR("基准", "Base", "Cỡ", "基準", "ฐาน", "Dasar", "基準"),
                                         on_wb_par_clicked, NULL, &s_asp.lbl_par);
     s_asp.btn_done   = make_b1_dock_btn(s_asp.dock_win, 524, 96, 100, 42,
-                                        ZVP_TR("完成", "Done", "Xong", "完了", "เสร็จ"),
+                                        ZVP_TR("完成", "Done", "Xong", "完了", "เสร็จ", "Selesai", "完成"),
                                         on_wb_exit_clicked, NULL, NULL);
 
     lv_obj_add_flag(s_asp.dock_win, LV_OBJ_FLAG_HIDDEN);
@@ -444,8 +444,8 @@ void zvp_ui_aspect_workbench_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
     if (s_asp.lbl_enable) {
         zvp_ui_set_label_if_changed(s_asp.lbl_enable,
-                                    rt->aspect.enabled ? ZVP_TR("遮罩: 开", "Mask: ON", "Bật", "マスク: 入", "มาส์ก: เปิด")
-                                                       : ZVP_TR("遮罩: 关", "Mask: OFF", "Tắt", "マスク: 切", "มาส์ก: ปิด"));
+                                    rt->aspect.enabled ? ZVP_TR("遮罩: 开", "Mask: ON", "Bật", "マスク: 入", "มาส์ก: เปิด", "Mask: ON", "遮罩: 開")
+                                                       : ZVP_TR("遮罩: 关", "Mask: OFF", "Tắt", "マスク: 切", "มาส์ก: ปิด", "Mask: OFF", "遮罩: 關"));
         lv_obj_set_style_text_color(s_asp.lbl_enable,
                                     rt->aspect.enabled ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_WHITE, 0);
     }

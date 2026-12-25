@@ -1,4 +1,5 @@
 #include "zvp_filter_log.h"
+#include "zvp_core.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -487,11 +488,26 @@ bool zvp_filter_log_tick(zvp_filter_log_ctx_t *ctx, uint64_t now_ms)
         pick_sd_target(path, dir, sizeof(dir), csv, sizeof(csv));
         if (ctx->ops.append_sd_file_hdr && rlen > 0u) {
             rc = ctx->ops.append_sd_file_hdr(dir, csv, hdr, hdr_len, row, rlen);
+            if (rc == ZVP_FSYS_ERR_INVALID_PATH) {
+                /* FAT32 拒绝 filter_log.csv (10.3)：同目录回退 8.3 短名 FLOG.CSV */
+                char csv83[64];
+                snprintf(csv83, sizeof(csv83), "%s/FLOG.CSV", dir);
+                rc = ctx->ops.append_sd_file_hdr(dir, csv83, hdr, hdr_len, row, rlen);
+                if (rc == 0) {
+                    snprintf(csv, sizeof(csv), "%s", csv83);
+                }
+            }
             if (rc != 0 && dir[0] != 'B') {
                 rc = ctx->ops.append_sd_file_hdr("B:/ZVP", "B:/ZVP/filter_log.csv",
                                                  hdr, hdr_len, row, rlen);
                 if (rc == 0) {
                     snprintf(csv, sizeof(csv), "B:/ZVP/filter_log.csv");
+                } else if (rc == ZVP_FSYS_ERR_INVALID_PATH) {
+                    rc = ctx->ops.append_sd_file_hdr("B:/ZVP", "B:/ZVP/FLOG.CSV",
+                                                     hdr, hdr_len, row, rlen);
+                    if (rc == 0) {
+                        snprintf(csv, sizeof(csv), "B:/ZVP/FLOG.CSV");
+                    }
                 }
             }
         }

@@ -257,6 +257,8 @@ typedef struct zvp_lut_ctx {
     uint32_t num_slots; /* 1..65 (0=关闭 LUT, 1..count=自定义滤镜) */
     uint32_t active_sel;
     int8_t   native_sharpness;
+    /* 唤醒静默窗口内暂缓 viewUnified2 原生预览调用（get_stock/submit），仅写 SHM 不碰原厂视图管线 */
+    bool     preview_hold;
 
     char                 look_ids[ZVP_LUT_NUM_SLOTS][ZVP_LUT_ID_BYTES];
     char                 look_names[ZVP_LUT_NUM_SLOTS][ZVP_LUT_NAME_BYTES];
@@ -323,6 +325,8 @@ int  zvp_lut_boot_activate(zvp_lut_ctx_t *ctx);
 int  zvp_lut_ensure_kernel_ready(zvp_lut_ctx_t *ctx);
 /* 快速抽检 VTable / Code / SHM 是否与当前激活预期一致（正常稳态仅少量物理读，零写入） */
 int  zvp_lut_probe_kernel_intact(zvp_lut_ctx_t *ctx, bool *out_intact);
+/* 轻量重武装 LiveView 3D LUT 刷新计数与 uc_SRAM 掩码（不重建 SHM、不变更 generation、不闪屏） */
+int  zvp_lut_rearm_live_lut3d(zvp_lut_ctx_t *ctx);
 /* 仅触发一次原生取景预览参数刷新（用于唤醒后 viewUnified2 延迟就绪时有界重试） */
 int  zvp_lut_refresh_preview_only(zvp_lut_ctx_t *ctx);
 int  zvp_lut_select_slot(zvp_lut_ctx_t *ctx, uint32_t sel, bool persist_cfg, bool refresh_ui_preview);

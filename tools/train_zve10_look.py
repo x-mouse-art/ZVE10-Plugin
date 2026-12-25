@@ -1801,6 +1801,32 @@ class BionzLookForwardModel(nn.Module):
         coef_diag = ste_round_clamp(self.coef8[4:], 0.0, 255.0)
         coef_q = torch.cat([coef_cross, coef_diag], dim=0)
         lut_q = ste_round_clamp(self.lut3d_delta, -64.0, 63.0)
+        # Issue #127: 硬件 3D LUT 边界安全域 (iy=0 dy>=-2, iy=4 dy<=0 且近中性 3x3 核心 dy>=-10、白点 dy>=-8)
+        dy4_min = lut_q.new_full((9, 9), -64.0)
+        dy4_min[3:6, 3:6] = -10.0
+        dy4_min[4, 4] = -8.0
+        lut_q = torch.cat(
+            [
+                torch.stack(
+                    [
+                        torch.clamp(lut_q[0, :, :, 0], min=-2.0, max=63.0),
+                        lut_q[0, :, :, 1],
+                        lut_q[0, :, :, 2],
+                    ],
+                    dim=-1,
+                ).unsqueeze(0),
+                lut_q[1:4],
+                torch.stack(
+                    [
+                        torch.minimum(torch.maximum(lut_q[4, :, :, 0], dy4_min), lut_q.new_zeros((9, 9))),
+                        lut_q[4, :, :, 1],
+                        lut_q[4, :, :, 2],
+                    ],
+                    dim=-1,
+                ).unsqueeze(0),
+            ],
+            dim=0,
+        )
         return mat_q, ec_q, coef_q, lut_q
 
     def _interp_ec_sub1(self, x_lin: torch.Tensor, ec_y96: torch.Tensor) -> torch.Tensor:
@@ -2527,6 +2553,10 @@ def train_look(
                 aux["ec_q"].cpu().numpy(), calib_data, sub1_exps=model.ec_sub1_exps
             )
             lut_grid = np.clip(np.round(aux["lut_q"].cpu().numpy()), -64, 63).astype(np.int64)
+            lut_grid[0, :, :, 0] = np.clip(lut_grid[0, :, :, 0], -2, 63)
+            lut_grid[4, :, :, 0] = np.clip(lut_grid[4, :, :, 0], -64, 0)
+            lut_grid[4, 3:6, 3:6, 0] = np.clip(lut_grid[4, 3:6, 3:6, 0], -10, 0)
+            lut_grid[4, 4, 4, 0] = np.clip(lut_grid[4, 4, 4, 0], -8, 0)
 
             model.mat_q10.copy_(torch.tensor(photo_mat, dtype=torch.float32).view(3, 3))
             model.ec_y96.copy_(torch.tensor(y1_list, dtype=torch.float32))
